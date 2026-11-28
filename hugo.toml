@@ -38,15 +38,21 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 # repository's own tag list is the authority and the card links there.
 [[params.modules]]
   name = "agentscope"
-  tag = "v0.16.0"
+  tag = "v0.18.0"
   blurb = "A live graphical view of the Claude Code agent network on this machine: sessions, sub-agents, tasks, repositories and the messages between them. Read-only, loopback only."
 [[params.modules]]
   name = "agentsync"
-  tag = "v0.13.1"
+  tag = "v0.17.0"
   blurb = "Coordination for many agent sessions on one machine: claims on a repository, messages between sessions, and a memory index."
 
 # What changed in agentscope, newest first. One line each; the detail is in the
 # release notes the card links to.
+[[params.releases]]
+  tag = "v0.18.0"
+  what = "agentscope who <owner/repo | session>: who holds a lease, who waits in line, and the name SendMessage reaches each by; also a gRPC method."
+[[params.releases]]
+  tag = "v0.17.0"
+  what = "Every session carries its exact SendMessage name, with a [ref] when two share one; an unresolved name says so."
 [[params.releases]]
   tag = "v0.16.0"
   what = "agentscope capture --scenario diagnose: a three-minute captioned tour of how to diagnose with agentscope, in English and French; the caption band is part of the view-model."
