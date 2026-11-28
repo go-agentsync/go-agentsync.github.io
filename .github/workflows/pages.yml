@@ -52,12 +52,18 @@ jobs:
       # the tree. Keep the version in step with hugo.toml's agentscope tag.
       - name: Record the agentscope demo
         run: |
-          GOBIN="$PWD/bin" go install github.com/go-agentsync/agentscope/cmd/agentscope@v0.15.2
+          GOBIN="$PWD/bin" go install github.com/go-agentsync/agentscope/cmd/agentscope@v0.16.0
           # capture refuses to write inside a work tree, so record elsewhere and copy
           ./bin/agentscope capture --scenario theme-lang --out "$RUNNER_TEMP/agentscope-demo.svg"
           cp "$RUNNER_TEMP/agentscope-demo.svg" static/img/agentscope-demo.svg
           ./bin/agentscope capture --scenario theme-lang --out "$RUNNER_TEMP/agentscope-demo.webm"
           cp "$RUNNER_TEMP/agentscope-demo.webm" static/img/agentscope-demo.webm
+          ./bin/agentscope capture --scenario diagnose --out "$RUNNER_TEMP/agentscope-diagnose.svg"
+          cp "$RUNNER_TEMP/agentscope-diagnose.svg" static/img/agentscope-diagnose.svg
+          ./bin/agentscope capture --scenario diagnose-fr --out "$RUNNER_TEMP/agentscope-diagnose-fr.svg"
+          cp "$RUNNER_TEMP/agentscope-diagnose-fr.svg" static/img/agentscope-diagnose-fr.svg
+          ./bin/agentscope capture --scenario diagnose --out "$RUNNER_TEMP/agentscope-diagnose.webm"
+          cp "$RUNNER_TEMP/agentscope-diagnose.webm" static/img/agentscope-diagnose.webm
 
       - name: Build with Hugo
         run: hugo --minify --gc
