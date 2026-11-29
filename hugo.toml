@@ -38,7 +38,7 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 # repository's own tag list is the authority and the card links there.
 [[params.modules]]
   name = "agentscope"
-  tag = "v0.19.0"
+  tag = "v0.20.1"
   blurb = "A live graphical view of the Claude Code agent network on this machine: sessions, sub-agents, tasks, repositories and the messages between them. Read-only, loopback only."
 [[params.modules]]
   name = "agentsync"
@@ -47,6 +47,9 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 
 # What changed in agentscope, newest first. One line each; the detail is in the
 # release notes the card links to.
+[[params.releases]]
+  tag = "v0.20.1"
+  what = "The diagnose capture no longer carries stray glyphs in its top-left corner (toolkit v0.418.0: a box draws only the children it laid out), and the charts take the capture zone as their own."
 [[params.releases]]
   tag = "v0.19.0"
   what = "The captured SVG fills its container, capture --format html writes a player page (pause, seek bar), and diagnose stays in English from its first frame to its last."
