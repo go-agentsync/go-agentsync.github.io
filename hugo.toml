@@ -52,7 +52,10 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
   what = "agentscope burn: a cache-miss section, large cache writes by gap since the previous turn, and a verdict on whether the 1 hour cache lifetime pays (an upper bound)."
 [[params.releases]]
   tag = "v0.26.1"
-  what = "A Background tasks pane: the background shells and monitors of your sessions, read from transcripts and task output files."
+  what = "A Background tasks pane: the background shells and sub-agents of your sessions, read from transcripts and task output files."
+[[params.releases]]
+  tag = "v0.26.0"
+  what = "agentscope burn: where the tokens go, per session and per sub-agent, weighted in input-equivalents, read from the transcripts."
 [[params.releases]]
   tag = "v0.25.0"
   what = "Diagnostics: the git clones and worktrees under your workspace; an orphan worktree, a credential in a remote or commits only on this disk is red."
