@@ -48,7 +48,7 @@
     <div class="grid">
       <div class="card"><h3>What it is</h3><p>A graph of session clusters beside a repositories cluster, a sessions table and a detail pane, plus quota and guardrail tabs. It reads session metadata only, never a prompt or a response.</p></div>
       <div class="card"><h3>Install</h3><p><code>go install github.com/go-agentsync/agentscope/cmd/agentscope@latest</code></p></div>
-      <div class="card"><h3>Diagnostics</h3><p>A tab of measured views: the GitHub REST budget, the lease queue, the refusals per session and gate in the last 2 hours. <a href="https://github.com/go-agentsync/agentscope#diagnostics-the-rest-budget">README</a></p></div>
+      <div class="card"><h3>Diagnostics</h3><p>A tab of measured views: the GitHub REST budget, the lease queue, the refusals per session and gate in the last 2 hours, the Go tools in <code>~/.local/bin</code> and the git clones under your workspace. <a href="https://github.com/go-agentsync/agentscope#diagnostics-the-rest-budget">README</a></p></div>
       <div class="card"><h3>Run</h3><p><code>agentscope serve</code>, then open <code>http://127.0.0.1:8765/</code>. It binds a loopback address and refuses any other. <code>agentscope snapshot</code> prints one snapshot in the terminal.</p></div>
     </div>
     <p style="margin-top:22px"><img src="{{ "img/agentscope-demo.svg" | relURL }}" width="1280" height="720" style="max-width:100%;height:auto;border:1px solid #d9dee5;border-radius:8px" alt="agentscope recorded by agentscope capture: Light to Dark, English to French, as one animated SVG"></p>
@@ -56,7 +56,7 @@
     <h3 style="margin-top:34px">How to diagnose with it, in three minutes</h3>
     <p>A captioned tour of what the screen says when something is wrong: the connection, context pressure, an idle session that still holds a repository, expired leases, anomalies, filters, an account near its limit, a gate that leaks. All in English; the French version is its own capture.</p>
     <p><img src="{{ "img/agentscope-diagnose.svg" | relURL }}" width="1280" height="720" style="max-width:100%;height:auto;border:1px solid #d9dee5;border-radius:8px" alt="agentscope diagnose: a three-minute captioned tour of everything the screen says about a sick fleet"></p>
-    <p>Recorded with <code>agentscope capture --scenario diagnose</code>: 37 frames, 3 min 4 s, about 920 KB raw and 145 KB gzipped. <a href="{{ "agentscope-diagnose.html" | relURL }}">Open it in a player</a> with pause and a seek bar (<code>--format html</code>), <a href="{{ "img/agentscope-diagnose-fr.svg" | relURL }}">the French version</a> (<code>--scenario diagnose-fr</code>), and <a href="{{ "img/agentscope-diagnose.webm" | relURL }}">a WebM</a> (about 1.2 MB).</p>
+    <p>Recorded with <code>agentscope capture --scenario diagnose</code>: 3 min 17 s. <a href="{{ "agentscope-diagnose.html" | relURL }}">Open it in a player</a> with pause and a seek bar (<code>--format html</code>), <a href="{{ "img/agentscope-diagnose-fr.svg" | relURL }}">the French version</a> (<code>--scenario diagnose-fr</code>), and <a href="{{ "img/agentscope-diagnose.webm" | relURL }}">a WebM</a> (about 1.2 MB).</p>
   </div></section>
 
   <section id="releases" style="padding-top:10px"><div class="wrap">
