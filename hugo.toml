@@ -38,7 +38,7 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 # repository's own tag list is the authority and the card links there.
 [[params.modules]]
   name = "agentscope"
-  tag = "v0.23.0"
+  tag = "v0.25.0"
   blurb = "A live graphical view of the Claude Code agent network on this machine: sessions, sub-agents, tasks, repositories and the messages between them. Read-only, loopback only."
 [[params.modules]]
   name = "agentsync"
@@ -47,6 +47,12 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 
 # What changed in agentscope, newest first. One line each; the detail is in the
 # release notes the card links to.
+[[params.releases]]
+  tag = "v0.25.0"
+  what = "Diagnostics: the git clones and worktrees under your workspace; an orphan worktree, a credential in a remote or commits only on this disk is red."
+[[params.releases]]
+  tag = "v0.24.0"
+  what = "Diagnostics: the Go tools in ~/.local/bin; a checksum mismatch or an unverifiable tool is red."
 [[params.releases]]
   tag = "v0.23.0"
   what = "Diagnostics: which session was refused by which gate in the last 2 hours; a burst or a stuck session is red."
