@@ -72,15 +72,15 @@
       {{ if not $g.entries }}{{ errorf "hugo.toml: [[params.%s]] is empty or missing: a section with no cards says nothing" $g.table }}{{ end }}
       {{ range $i, $e := $g.entries }}
         {{ range $k := $g.keys }}
-          {{ if or (not (isset $e $k)) (ne (printf "%T" (index $e $k)) "string") (eq (strings.TrimSpace (index $e $k)) "") }}{{ errorf "hugo.toml: [[params.%s]] entry number %d (1-based; %s, tag %s) has a missing, empty, blank or non-string %q key" $g.table (add $i 1) (printf "%q" (printf "%v" (default "?" (or (index $e "repo") (index $e "name"))))) (printf "%q" (printf "%v" (default "?" (index $e "tag")))) $k }}{{ end }}
+          {{ if or (not (isset $e $k)) (ne (printf "%T" (index $e $k)) "string") (eq (strings.TrimSpace (index $e $k)) "") }}{{ errorf "hugo.toml: [[params.%s]] entry number %d (1-based; %s, tag %s) has a missing, empty, blank or non-string %q key" $g.table (add $i 1) (partial "inert.html" (default "?" (or (index $e "repo") (index $e "name")))) (partial "inert.html" (default "?" (index $e "tag"))) $k }}{{ end }}
         {{ end }}
       {{ end }}
     {{ end }}
     {{ range $i, $r := .Site.Params.releases }}
-      {{ if and $r.repo (not (where $.Site.Params.modules "name" $r.repo)) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (repo=%v tag=%v) names a repo that is in no [[params.modules]]" (add $i 1) $r.repo $r.tag }}{{ end }}
+      {{ if and $r.repo (not (where $.Site.Params.modules "name" $r.repo)) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (repo=%s tag=%s) names a repo that is in no [[params.modules]]" (add $i 1) (partial "inert.html" $r.repo) (partial "inert.html" $r.tag) }}{{ end }}
     {{ end }}
     {{ range $j, $m := .Site.Params.modules }}
-      {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %v appears more than once in [[params.modules]]" $m.name }}{{ end }}
+      {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %s appears more than once in [[params.modules]]" (partial "inert.html" $m.name) }}{{ end }}
     {{ end }}
     {{ $rendered := 0 }}
     {{ range $m := .Site.Params.modules }}

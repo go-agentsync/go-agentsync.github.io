@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,8 +30,11 @@ import (
 )
 
 // guarded lists, per [[params.TABLE]], the keys a card renders. It is typed
-// here on purpose, apart from layouts/index.html: a check that read the
-// layout's own table would agree with the layout whatever it left out.
+// here on purpose, apart from the layout's own table of required keys: a check
+// that read that table would agree with the layout whatever it left out. What
+// holds the two together is TestGuardedCoversEveryKeyTheCardsRender
+// (coverage_test.go): it reads the keys the card markup in layouts/index.html
+// renders, and the layout's table, and fails unless guarded holds them all.
 var guarded = []struct {
 	Table string
 	Keys  []string
@@ -73,6 +77,19 @@ const maxOutput = 1 << 20
 
 // buildTimeout bounds one hugo run.
 var buildTimeout = 2 * time.Minute
+
+// inert renders untrusted text (hugo's output, which carries the site's own
+// data) as ONE quoted line that the Actions runner cannot read as a command.
+// The runner finds a V1 command (`##[name]`) anywhere in a line and a V2
+// command (`::name::`) after leading blanks, and acts on add-mask and
+// stop-commands without any opt-in, so %q alone is not enough: it leaves both
+// sequences intact in the middle of a line. Both are broken here with a Go
+// escape, so strconv.Unquote still returns the original text.
+func inert(s string) string {
+	q := strconv.Quote(s)
+	q = strings.ReplaceAll(q, "##[", `##\x5b`)
+	return strings.ReplaceAll(q, "::", `:\x3a`)
+}
 
 // regular refuses, by name, anything that is not a regular file: a FIFO would
 // block the open forever and a symlink would be followed out of the tree.
@@ -191,6 +208,9 @@ func hugoRunner(hugo string) Runner {
 		cmd := exec.CommandContext(ctx, hugo, "--minify", "--source", site, "--config", config, "--destination", dest)
 		buf := &capped{max: maxOutput}
 		cmd.Stdout, cmd.Stderr = buf, buf
+		// hugo starts children (the go command, for modules): on a timeout
+		// the whole process group is killed, not only hugo.
+		ownGroup(cmd)
 		cmd.WaitDelay = 5 * time.Second
 		err := cmd.Run()
 		if ctx.Err() != nil {
@@ -263,40 +283,81 @@ func Check(run Runner, site, work, table, key string, d Damage) (Result, error) 
 	return r, nil
 }
 
-// prepare makes work ready: absent (created) or an existing EMPTY directory.
-// Anything else is refused by name, so the run never deletes what it did not
-// put there. The returned cleanup removes only what Run writes there (the
-// copied configuration and hugo's public directory), and work itself only if
-// prepare created it.
+// workMarker is the file prepare writes first in the work directory. A
+// directory holding it, and nothing but what a run writes (hugo.toml, public),
+// is the debris of a run that was killed: the next run may take it over. A
+// directory without it (the site itself, say) is never touched.
+const workMarker = ".keyguard-work"
+
+// prepare makes work ready: absent (created, with any missing parent) or an
+// existing EMPTY directory, or the leftovers of an earlier killed run (see
+// workMarker). Anything else, and a symlink even with a trailing slash, is
+// refused by name, so the run never deletes what it did not put there. The
+// returned cleanup removes only what Run writes there, and the directories
+// prepare itself created, deepest first.
 func prepare(work string) (func(), error) {
+	// Clean drops a trailing slash, which would make Lstat follow a symlink.
+	work = filepath.Clean(work)
+	var made []string // directories created here, shallowest first
+	undo := func() {
+		for i := len(made) - 1; i >= 0; i-- {
+			os.Remove(made[i])
+		}
+	}
 	fi, err := os.Lstat(work)
-	created := false
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		for p := work; ; p = filepath.Dir(p) {
+			if _, err := os.Lstat(p); err == nil || !errors.Is(err, fs.ErrNotExist) || filepath.Dir(p) == p {
+				break
+			}
+			made = append([]string{p}, made...)
+		}
 		if err := os.MkdirAll(work, 0o755); err != nil {
+			undo()
 			return func() {}, err
 		}
-		created = true
 	case err != nil:
 		return func() {}, err
 	case !fi.IsDir():
-		return func() {}, fmt.Errorf("--work %s exists and is not a directory: refused", work)
+		return func() {}, fmt.Errorf("--work %s exists and is not a directory (mode %v): refused", work, fi.Mode().Type())
 	default:
 		entries, err := os.ReadDir(work)
 		if err != nil {
 			return func() {}, err
 		}
-		if len(entries) > 0 {
+		if len(entries) > 0 && !debris(entries) {
 			return func() {}, fmt.Errorf("--work %s exists and is not empty: refused (keyguard deletes what it writes there)", work)
 		}
 	}
-	return func() {
+	remove := func() {
 		os.Remove(filepath.Join(work, "hugo.toml"))
 		os.RemoveAll(filepath.Join(work, "public"))
-		if created {
-			os.Remove(work)
+		os.Remove(filepath.Join(work, workMarker))
+		undo()
+	}
+	if err := os.WriteFile(filepath.Join(work, workMarker), []byte("keyguard scratch directory\n"), 0o644); err != nil {
+		remove()
+		return func() {}, err
+	}
+	return remove, nil
+}
+
+// debris reports whether entries are exactly what a killed run leaves: the
+// marker, and optionally the copied configuration and hugo's public directory.
+func debris(entries []fs.DirEntry) bool {
+	marked := false
+	for _, e := range entries {
+		switch {
+		case e.Name() == workMarker && e.Type().IsRegular():
+			marked = true
+		case e.Name() == "hugo.toml" && e.Type().IsRegular():
+		case e.Name() == "public" && e.IsDir():
+		default:
+			return false
 		}
-	}, nil
+	}
+	return marked
 }
 
 // Run does the whole check and reports on out; it returns an error if any
@@ -317,7 +378,7 @@ func Run(run Runner, site, work string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "control (undamaged configuration): exit %d\n", status)
 	if status != 0 {
-		return fmt.Errorf("the undamaged site does not build (exit %d): %q", status, o)
+		return fmt.Errorf("the undamaged site does not build (exit %d): %s", status, inert(o))
 	}
 	bad := 0
 	for _, g := range guarded {
@@ -331,7 +392,7 @@ func Run(run Runner, site, work string, out io.Writer) error {
 				if !r.OK {
 					verdict, bad = "NOT REFUSED: "+r.Why, bad+1
 				}
-				fmt.Fprintf(out, "%s.%s %s: exit %d, %s\n    %q\n", g.Table, k, d, r.Status, verdict, r.Message)
+				fmt.Fprintf(out, "%s.%s %s: exit %d, %s\n    %s\n", g.Table, k, d, r.Status, verdict, inert(r.Message))
 			}
 		}
 	}

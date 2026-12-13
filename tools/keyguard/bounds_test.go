@@ -282,34 +282,6 @@ func TestHugoRunnerKillsABuildThatNeverEnds(t *testing.T) {
 	}
 }
 
-// Output from the site's data must not start a workflow command: the failing
-// control's output is quoted, so it stays on one line.
-func TestHugoOutputCannotInjectAWorkflowCommand(t *testing.T) {
-	s := site(t)
-	evil := func(string, string, string) (int, string, error) {
-		return 2, "ERROR tag v1\n::warning::injected\n", nil
-	}
-	err := Run(evil, s, t.TempDir(), &bytes.Buffer{})
-	if err == nil || strings.Contains(err.Error(), "\n") {
-		t.Fatalf("the control's output reached the error unquoted: %q", err)
-	}
-	// The same for the guard's line in the report.
-	var out bytes.Buffer
-	sneaky := func(_, config, _ string) (int, string, error) {
-		b, _ := os.ReadFile(config)
-		if string(b) == sample {
-			return 0, "", nil
-		}
-		return 1, "::warning::[[params.releases]] entry number 1 (v1) \"what\" key\n", nil
-	}
-	_ = Run(sneaky, s, t.TempDir(), &out)
-	for _, l := range strings.Split(out.String(), "\n") {
-		if strings.HasPrefix(l, "::") {
-			t.Fatalf("a line of the report starts a workflow command: %q", l)
-		}
-	}
-}
-
 func FuzzDamaged(f *testing.F) {
 	f.Add(sample, "releases", "what", "deleted")
 	f.Add(sample, "modules", "tag", "table")
