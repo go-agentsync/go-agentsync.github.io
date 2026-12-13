@@ -483,9 +483,11 @@ func debris(entries []fs.DirEntry) bool {
 // Run does the whole check and reports on out; it returns an error if any
 // refusal was not observed. work is absent or an empty directory.
 func Run(run Runner, site, work string, out io.Writer) error {
+	// The spelling settled here is the one prepare checks and the builds
+	// write to.
 	work, err := canonical(work)
 	if err != nil {
-		return err
+		return fmt.Errorf("refused before any write: %w", err)
 	}
 	cleanup, err := prepare(work)
 	if err != nil {

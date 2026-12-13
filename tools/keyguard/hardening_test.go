@@ -110,7 +110,8 @@ func TestASymlinkedParentOfWorkIsRefusedAndNothingIsWrittenThroughIt(t *testing.
 		link + "/./w",
 	} {
 		err := Run(never(t), site(t), w, &bytes.Buffer{})
-		if err == nil || !strings.Contains(err.Error(), "symlink") || !strings.Contains(err.Error(), link) {
+		if err == nil || !strings.Contains(err.Error(), "symlink") || !strings.Contains(err.Error(), link) ||
+			!strings.HasPrefix(err.Error(), "refused before any write: ") {
 			t.Errorf("--work %q: a symlinked parent was not refused by name: %v", w, err)
 		}
 		if entries, err := os.ReadDir(real); err != nil || len(entries) != 0 {
