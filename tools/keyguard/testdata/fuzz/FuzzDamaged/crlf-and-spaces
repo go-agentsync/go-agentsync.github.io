@@ -1,0 +1,5 @@
+go test fuzz v1
+string("[[params.releases]]\r\n  what\t=\t\"w\"\r\n")
+string("releases")
+string("what")
+string("blank")

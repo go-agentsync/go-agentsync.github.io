@@ -12,6 +12,10 @@ jobs:
   build:
     name: the site builds and names every module
     runs-on: ubuntu-latest
+    # keyguard builds the site 43 times, each bounded at 2 minutes: 86 minutes
+    # in the worst case, so the limit is above that (and far below the
+    # default 6 hours, should something never end).
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       # Hugo resolves the landingkit module (hugo.toml [module]) with the go
@@ -40,6 +44,17 @@ jobs:
           cp "$RUNNER_TEMP/agentscope-diagnose.webm" static/img/agentscope-diagnose.webm
           ./bin/agentscope capture --scenario diagnose --out "$RUNNER_TEMP/agentscope-diagnose.html"
           cp "$RUNNER_TEMP/agentscope-diagnose.html" static/agentscope-diagnose.html
+      # A guard whose refusal nobody watched is not a guard: keyguard builds the
+      # site once per damage to each key every card renders (deleted, "",
+      # blanks, or a wrong type), with a damaged copy of hugo.toml as the
+      # configuration, and asserts that hugo exits non-zero with the guard's
+      # message. The site's own files are not copied.
+      - name: keyguard's own tests
+        run: go test ./tools/...
+      - name: the build refuses a card with a missing, empty, blank or mistyped key
+        run: go run ./tools/keyguard
+      - name: known vulnerabilities in the dependencies
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: hugo --minify
       - name: the demo is on the page and in the output
         run: |

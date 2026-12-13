@@ -1,0 +1,2 @@
+go test fuzz v1
+string("tag v1 ##[add-mask]sec\x00::stop-commands::tok\r\n::error::x")
