@@ -64,18 +64,22 @@
   <section id="releases" style="padding-top:10px"><div class="wrap">
     <span class="eyebrow">Releases</span>
     <h2>What changed <i>lately</i>.</h2>
-    {{/* Enforced, and nothing else here: every [[params.releases]] entry carries repo, tag and what; module names are unique; every entry is rendered once. A violation fails the build (errorf, non-zero exit). */}}
-    {{ if not .Site.Params.releases }}{{ errorf "hugo.toml: [[params.releases]] is empty or missing: a Releases section with no cards says nothing" }}{{ end }}
-    {{ $noRepo := 0 }}
-    {{ range $i, $r := .Site.Params.releases }}
-      {{ if not (index $r "repo") }}{{ $noRepo = add $noRepo 1 }}{{ end }}
-      {{ range $k := slice "repo" "tag" "what" }}
-        {{ if not (index $r $k) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (1-based; repo=%v tag=%v) has no %s key" (add $i 1) (index $r "repo") (index $r "tag") $k }}{{ end }}
+    {{/* errorf logs at ERROR level, and Hugo fails the build on a logged error (https://gohugo.io/functions/fmt/errorf/). Checked here, by one loop over a table of the keys each card renders: every [[params.releases]] entry has a non-blank repo, tag and what, every [[params.modules]] entry a non-blank name, tag and blurb. Also checked: a release names a repo found in [[params.modules]], module names are unique, and the cards rendered match the entries counted. Not checked: that a tag exists on GitHub, or that a value is true. tools/keyguard deletes, empties and blanks each key in a copy of this site and asserts the build refuses it. */}}
+    {{ $required := slice
+         (dict "table" "releases" "entries" .Site.Params.releases "keys" (slice "repo" "tag" "what"))
+         (dict "table" "modules" "entries" .Site.Params.modules "keys" (slice "name" "tag" "blurb")) }}
+    {{ range $g := $required }}
+      {{ if not $g.entries }}{{ errorf "hugo.toml: [[params.%s]] is empty or missing: a section with no cards says nothing" $g.table }}{{ end }}
+      {{ range $i, $e := $g.entries }}
+        {{ range $k := $g.keys }}
+          {{ if or (not (isset $e $k)) (eq (strings.TrimSpace (printf "%v" (index $e $k))) "") }}{{ errorf "hugo.toml: [[params.%s]] entry number %d (1-based; %v, tag %v) has a missing, empty or blank %q key" $g.table (add $i 1) (default "?" (or (index $e "repo") (index $e "name"))) (default "?" (index $e "tag")) $k }}{{ end }}
+        {{ end }}
       {{ end }}
+    {{ end }}
+    {{ range $i, $r := .Site.Params.releases }}
       {{ if and $r.repo (not (where $.Site.Params.modules "name" $r.repo)) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (repo=%v tag=%v) names a repo that is in no [[params.modules]]" (add $i 1) $r.repo $r.tag }}{{ end }}
     {{ end }}
     {{ range $j, $m := .Site.Params.modules }}
-      {{ if not $m.name }}{{ errorf "hugo.toml: [[params.modules]] entry number %d (1-based; tag=%v) has an empty or missing name" (add $j 1) $m.tag }}{{ end }}
       {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %v appears more than once in [[params.modules]]" $m.name }}{{ end }}
     {{ end }}
     {{ $rendered := 0 }}
@@ -92,7 +96,7 @@
     {{ end }}
     {{ end }}
     {{ $total := len .Site.Params.releases }}
-    {{ if lt $rendered $total }}{{ if gt $noRepo 0 }}{{ errorf "releases: rendered %d cards for %d entries: %d entries have no repo key" $rendered $total $noRepo }}{{ else }}{{ errorf "releases: rendered %d cards for %d entries: %d entries name a repo that is in no [[params.modules]]" $rendered $total (sub $total $rendered) }}{{ end }}{{ else if gt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: some entries were rendered more than once" $rendered $total }}{{ end }}
+    {{ if lt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: %d entries were not rendered (a repo in no [[params.modules]], or a repeated module name)" $rendered $total (sub $total $rendered) }}{{ else if gt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: some entries were rendered more than once" $rendered $total }}{{ end }}
   </div></section>
 
   <section id="eco" style="padding-top:10px"><div class="wrap">
