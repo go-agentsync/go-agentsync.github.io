@@ -64,9 +64,15 @@
   <section id="releases" style="padding-top:10px"><div class="wrap">
     <span class="eyebrow">Releases</span>
     <h2>What changed <i>lately</i>.</h2>
-    {{/* Every entry must name its repository: a missing key fails the build, it never defaults. */}}
-    {{ range .Site.Params.releases }}
-      {{ if not .repo }}{{ errorf "hugo.toml: release %q has no repo key; every [[params.releases]] entry must name one of the [[params.modules]]" .tag }}{{ end }}
+    {{/* Enforced, and nothing else here: every [[params.releases]] entry carries repo, tag and what; module names are unique; every entry is rendered once. A violation fails the build (errorf, non-zero exit). */}}
+    {{ range $i, $r := .Site.Params.releases }}
+      {{ range $k := slice "repo" "tag" "what" }}
+        {{ if not (index $r $k) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (1-based; repo=%v tag=%v) has no %s key" (add $i 1) (index $r "repo") (index $r "tag") $k }}{{ end }}
+      {{ end }}
+      {{ if and $r.repo (not (where $.Site.Params.modules "name" $r.repo)) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (repo=%v tag=%v) names a repo that is in no [[params.modules]]" (add $i 1) $r.repo $r.tag }}{{ end }}
+    {{ end }}
+    {{ range $m := .Site.Params.modules }}
+      {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %q appears more than once in [[params.modules]]" $m.name }}{{ end }}
     {{ end }}
     {{ $rendered := 0 }}
     {{ range $m := .Site.Params.modules }}
@@ -75,14 +81,14 @@
     <h3 style="margin-top:34px"><a href="https://github.com/go-agentsync/{{ $m.name }}/releases"><code>{{ $m.name }}</code></a></h3>
     <div class="grid">
       {{ range $cards }}
-      <div class="card"><h3><a href="https://github.com/go-agentsync/{{ .repo }}/releases/tag/{{ .tag }}"><code>{{ .repo }}</code></a> <span class="tag active">{{ .tag }}</span></h3><p>{{ .what }}</p></div>
+      <div class="card"><h4><a href="https://github.com/go-agentsync/{{ .repo }}/releases/tag/{{ .tag }}"><code>{{ .repo }}</code></a> <span class="tag active">{{ .tag }}</span></h4><p>{{ .what }}</p></div>
       {{ $rendered = add $rendered 1 }}
       {{ end }}
     </div>
     {{ end }}
     {{ end }}
     {{ $total := len .Site.Params.releases }}
-    {{ if ne $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries (%d missing): an entry's repo is in no [[params.modules]]" $rendered $total (sub $total $rendered) }}{{ end }}
+    {{ if lt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: %d entries name a repo that is in no [[params.modules]]" $rendered $total (sub $total $rendered) }}{{ else if gt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: some entries were rendered more than once" $rendered $total }}{{ end }}
   </div></section>
 
   <section id="eco" style="padding-top:10px"><div class="wrap">

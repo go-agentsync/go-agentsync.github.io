@@ -46,9 +46,10 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
   blurb = "Coordination for many agent sessions on one machine: claims on a repository, messages between sessions, and a memory index."
 
 # What changed, newest first within each repository. One line each; the detail
-# is in the release notes the card links to. "repo" is REQUIRED and must name an
-# entry of [[params.modules]]: layouts/index.html fails the build otherwise, and
-# groups the cards by repository in the order of the modules above.
+# is in the release notes the card links to. "repo", "tag" and "what" are all
+# REQUIRED, "repo" must name an entry of [[params.modules]], and module names must
+# be unique: layouts/index.html fails the build otherwise, and groups the cards
+# by repository in the order of the modules above.
 [[params.releases]]
   repo = "agentscope"
   tag = "v0.27.0"
@@ -87,6 +88,14 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
   what = "The diagnose capture no longer carries stray glyphs in its top-left corner (toolkit v0.418.0: a box draws only the children it laid out), and the charts take the capture zone as their own."
 [[params.releases]]
   repo = "agentscope"
+  tag = "v0.20.0"
+  what = "capture uses the capture harness of go-widgets/svg instead of its own vector renderer."
+[[params.releases]]
+  repo = "agentscope"
+  tag = "v0.19.1"
+  what = "capture renders in a fixed time zone, so the bytes do not depend on the machine; the README links the diagnose capture to its player page."
+[[params.releases]]
+  repo = "agentscope"
   tag = "v0.19.0"
   what = "The captured SVG fills its container, capture --format html writes a player page (pause, seek bar), and diagnose stays in English from its first frame to its last."
 [[params.releases]]
@@ -107,8 +116,16 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
   what = "The capture help no longer says a WebM needs a multiple of 16: any size works, and v0.15.1 (avkit v0.20.2) pads internally."
 [[params.releases]]
   repo = "agentscope"
+  tag = "v0.15.1"
+  what = "WebM capture: avkit v0.20.2 (any size), a 1280x720 PSNR bound, container checks, and no guard that only panics."
+[[params.releases]]
+  repo = "agentscope"
   tag = "v0.15.0"
   what = "agentscope capture --format webm records the demo as a WebM video, for the platforms that take video only."
+[[params.releases]]
+  repo = "agentscope"
+  tag = "v0.14.3"
+  what = "Dependency bump only: go-widgets/toolkit v0.409.0 (ColorPicker paints runs and one image)."
 [[params.releases]]
   repo = "agentscope"
   tag = "v0.14.2"
