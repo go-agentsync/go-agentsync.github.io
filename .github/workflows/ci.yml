@@ -50,7 +50,7 @@ jobs:
       - name: the build refuses a card with a missing, empty, blank or mistyped key
         run: go run ./tools/keyguard
       - name: known vulnerabilities in the dependencies
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - run: hugo --minify
       - name: the demo is on the page and in the output
         run: |
