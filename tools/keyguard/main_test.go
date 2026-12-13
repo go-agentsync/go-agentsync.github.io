@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,18 +131,34 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 	ok := runnerFor(false, "x")
 	boom := errors.New("boom")
 
+	calls := 0
+	counted := func(site, config, dest string) (int, string, error) {
+		calls++
+		return ok(site, config, dest)
+	}
+	// Each error must be the one of ITS operation, not a later one that
+	// happens to fail too: the error names the file, and no build was run.
 	empty := t.TempDir() // no hugo.toml
-	if _, err := Check(ok, empty, work, "releases", "what", Deleted); err == nil {
-		t.Error("Check: a site without hugo.toml passed")
+	if _, err := Check(counted, empty, work, "releases", "what", Deleted); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Check: a site without hugo.toml: %v", err)
 	}
-	if err := Run(ok, empty, work, &bytes.Buffer{}); err == nil {
-		t.Error("Run: a site without hugo.toml passed")
+	if err := Run(counted, empty, work, &bytes.Buffer{}); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Run: a site without hugo.toml: %v", err)
 	}
-	if _, err := Check(ok, s, work, "releases", "nope", Deleted); err == nil {
-		t.Error("Check: a key absent from the data passed")
+	if _, err := Check(counted, s, work, "releases", "nope", Deleted); err == nil || !strings.Contains(err.Error(), `no key "nope"`) {
+		t.Errorf("Check: a key absent from the data: %v", err)
 	}
-	if _, err := Check(ok, s, filepath.Join(work, "missing"), "releases", "what", Deleted); err == nil {
-		t.Error("Check: an unwritable work directory passed")
+	if _, err := Check(counted, s, filepath.Join(work, "missing"), "releases", "what", Deleted); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Check: an unwritable work directory: %v", err)
+	}
+	if calls != 0 {
+		t.Errorf("a build ran after an error: %d", calls)
+	}
+	// A control that exits non-zero stops the run: no damaged build follows.
+	calls = 0
+	red := func(string, string, string) (int, string, error) { calls++; return 2, "boom", nil }
+	if err := Run(red, s, work, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "does not build") || calls != 1 {
+		t.Errorf("a failing control: %v after %d builds", err, calls)
 	}
 	failing := func(string, string, string) (int, string, error) { return -1, "", boom }
 	if _, err := Check(failing, s, work, "releases", "what", Deleted); !errors.Is(err, boom) {
@@ -155,8 +172,10 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(ok, s, filepath.Join(file, "w"), &bytes.Buffer{}); err == nil {
-		t.Error("Run: an uncreatable work directory passed")
+	var pe *fs.PathError
+	err := Run(ok, s, filepath.Join(file, "w"), &bytes.Buffer{})
+	if !errors.As(err, &pe) || pe.Op != "mkdir" {
+		t.Errorf("Run: an uncreatable work directory: %v", err)
 	}
 	// A configuration that lacks a guarded key cannot be damaged: not a pass.
 	bare := t.TempDir()
@@ -167,7 +186,7 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 		t.Error("Run: a configuration with no cards passed")
 	}
 	// A runner that fails on the first damaged build but not on the control.
-	calls := 0
+	calls = 0
 	late := func(string, string, string) (int, string, error) {
 		calls++
 		if calls > 1 {
