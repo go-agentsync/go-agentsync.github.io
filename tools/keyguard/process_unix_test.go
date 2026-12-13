@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,29 @@ func TestTheGrandchildDoesNotOutliveANormalExit(t *testing.T) {
 	pid := readPid(t, childPid)
 	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
 	waitDead(t, "the grandchild of a build that exited 0", pid)
+}
+
+// A cancelled context mid-build is reported as an interruption, never as a
+// timeout, and the build's group is dead afterwards.
+func TestACancelledBuildIsReportedAsInterruptedNotAsATimeout(t *testing.T) {
+	d := t.TempDir()
+	fake, hugoPid, childPid := fakeHugo(t, d, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		readPid(t, childPid)
+		cancel()
+	}()
+	st, _, err := hugoRunnerCtx(ctx, fake)(d, d, d)
+	if st != -1 || err == nil {
+		t.Fatalf("status %d, err %v: a cancelled build must be an error", st, err)
+	}
+	if !strings.Contains(err.Error(), "interrupted") || strings.Contains(err.Error(), "did not finish") {
+		t.Errorf("a cancellation was reported as: %v", err)
+	}
+	hp, cp := readPid(t, hugoPid), readPid(t, childPid)
+	t.Cleanup(func() { syscall.Kill(hp, syscall.SIGKILL); syscall.Kill(cp, syscall.SIGKILL) })
+	waitDead(t, "hugo", hp)
+	waitDead(t, "the grandchild", cp)
 }
 
 // SIGTERM to keyguard in the middle of a build: hugo and its grandchild die,
