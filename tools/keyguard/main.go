@@ -204,8 +204,9 @@ func hugoRunner(hugo string) Runner { return hugoRunnerCtx(context.Background(),
 // start.
 func hugoRunnerCtx(parent context.Context, hugo string) Runner {
 	return func(site, config, dest string) (int, string, error) {
-		// A context already cancelled never starts hugo: CommandContext
-		// refuses to start, and the parent.Err() check below names why.
+		if err := parent.Err(); err != nil {
+			return -1, "", fmt.Errorf("interrupted before hugo started: %w", err)
+		}
 		// hugo resolves a relative --config against the source, not the
 		// working directory: pass absolute paths.
 		for _, p := range []*string{&site, &config, &dest} {
@@ -419,7 +420,9 @@ func canonical(work string) (string, error) {
 			return "", err
 		}
 		if fi.Mode()&fs.ModeSymlink != 0 && !systemAlias(fi) {
-			return "", fmt.Errorf("--work %s: its parent %s is a symlink: refused (the run would write through it)", abs, p)
+			// abs is returned WITH the error: a caller that dropped the
+			// error would write through the link, which a test then sees.
+			return abs, fmt.Errorf("--work %s: its parent %s is a symlink: refused (the run would write through it)", abs, p)
 		}
 	}
 	return abs, nil

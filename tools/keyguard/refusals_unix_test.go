@@ -45,7 +45,7 @@ func TestACancelledContextStartsNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	st, _, err := hugoRunnerCtx(ctx, fake)(d, d, d)
-	if st != -1 || err == nil || !strings.Contains(err.Error(), "interrupted") {
+	if st != -1 || err == nil || !strings.Contains(err.Error(), "interrupted before hugo started") {
 		t.Fatalf("status %d, err %v", st, err)
 	}
 	if _, err := os.Stat(hugoPid); err == nil {
