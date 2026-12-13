@@ -64,11 +64,35 @@
   <section id="releases" style="padding-top:10px"><div class="wrap">
     <span class="eyebrow">Releases</span>
     <h2>What changed <i>lately</i>.</h2>
+    {{/* Enforced, and nothing else here: every [[params.releases]] entry carries repo, tag and what; module names are unique; every entry is rendered once. A violation fails the build (errorf, non-zero exit). */}}
+    {{ if not .Site.Params.releases }}{{ errorf "hugo.toml: [[params.releases]] is empty or missing: a Releases section with no cards says nothing" }}{{ end }}
+    {{ $noRepo := 0 }}
+    {{ range $i, $r := .Site.Params.releases }}
+      {{ if not (index $r "repo") }}{{ $noRepo = add $noRepo 1 }}{{ end }}
+      {{ range $k := slice "repo" "tag" "what" }}
+        {{ if not (index $r $k) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (1-based; repo=%v tag=%v) has no %s key" (add $i 1) (index $r "repo") (index $r "tag") $k }}{{ end }}
+      {{ end }}
+      {{ if and $r.repo (not (where $.Site.Params.modules "name" $r.repo)) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (repo=%v tag=%v) names a repo that is in no [[params.modules]]" (add $i 1) $r.repo $r.tag }}{{ end }}
+    {{ end }}
+    {{ range $j, $m := .Site.Params.modules }}
+      {{ if not $m.name }}{{ errorf "hugo.toml: [[params.modules]] entry number %d (1-based; tag=%v) has an empty or missing name" (add $j 1) $m.tag }}{{ end }}
+      {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %v appears more than once in [[params.modules]]" $m.name }}{{ end }}
+    {{ end }}
+    {{ $rendered := 0 }}
+    {{ range $m := .Site.Params.modules }}
+    {{ $cards := where $.Site.Params.releases "repo" $m.name }}
+    {{ if $cards }}
+    <h3 style="margin-top:34px"><a href="https://github.com/go-agentsync/{{ $m.name }}/releases"><code>{{ $m.name }}</code></a></h3>
     <div class="grid">
-      {{ range .Site.Params.releases }}
-      <div class="card"><h3><a href="https://github.com/go-agentsync/agentscope/releases/tag/{{ .tag }}"><code>agentscope</code></a> <span class="tag active">{{ .tag }}</span></h3><p>{{ .what }}</p></div>
+      {{ range $cards }}
+      <div class="card"><h3><a href="https://github.com/go-agentsync/{{ .repo }}/releases/tag/{{ .tag }}"><code>{{ .repo }}</code></a> <span class="tag active">{{ .tag }}</span></h3><p>{{ .what }}</p></div>
+      {{ $rendered = add $rendered 1 }}
       {{ end }}
     </div>
+    {{ end }}
+    {{ end }}
+    {{ $total := len .Site.Params.releases }}
+    {{ if lt $rendered $total }}{{ if gt $noRepo 0 }}{{ errorf "releases: rendered %d cards for %d entries: %d entries have no repo key" $rendered $total $noRepo }}{{ else }}{{ errorf "releases: rendered %d cards for %d entries: %d entries name a repo that is in no [[params.modules]]" $rendered $total (sub $total $rendered) }}{{ end }}{{ else if gt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: some entries were rendered more than once" $rendered $total }}{{ end }}
   </div></section>
 
   <section id="eco" style="padding-top:10px"><div class="wrap">

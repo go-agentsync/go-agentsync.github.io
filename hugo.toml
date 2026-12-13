@@ -42,77 +42,175 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
   blurb = "A live graphical view of the Claude Code agent network on this machine: sessions, sub-agents, tasks, repositories and the messages between them. Read-only, loopback only."
 [[params.modules]]
   name = "agentsync"
-  tag = "v0.17.0"
+  tag = "v0.21.0"
   blurb = "Coordination for many agent sessions on one machine: claims on a repository, messages between sessions, and a memory index."
 
-# What changed in agentscope, newest first. One line each; the detail is in the
-# release notes the card links to.
+# What changed, newest first within each repository. One line each; the detail
+# is in the release notes the card links to. "repo", "tag" and "what" are all
+# REQUIRED, "repo" must name an entry of [[params.modules]], and module names must
+# be unique: layouts/index.html fails the build otherwise, and groups the cards
+# by repository in the order of the modules above.
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.27.0"
   what = "agentscope burn: a cache-miss section, large cache writes by gap since the previous turn, and a verdict on whether the 1 hour cache lifetime pays (an upper bound)."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.26.1"
   what = "A Background tasks pane: the background shells and sub-agents of your sessions, read from transcripts and task output files."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.26.0"
   what = "agentscope burn: where the tokens go, per session and per sub-agent, weighted in input-equivalents, read from the transcripts."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.25.0"
   what = "Diagnostics: the git clones and worktrees under your workspace; an orphan worktree, a credential in a remote or commits only on this disk is red."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.24.0"
   what = "Diagnostics: the Go tools in ~/.local/bin; a checksum mismatch or an unverifiable tool is red."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.23.0"
   what = "Diagnostics: which session was refused by which gate in the last 2 hours; a burst or a stuck session is red."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.22.0"
   what = "Diagnostics: the lease queue, who holds a repository and who waits."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.21.0"
   what = "Diagnostics: the GitHub REST budget, measured."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.20.1"
   what = "The diagnose capture no longer carries stray glyphs in its top-left corner (toolkit v0.418.0: a box draws only the children it laid out), and the charts take the capture zone as their own."
 [[params.releases]]
+  repo = "agentscope"
+  tag = "v0.20.0"
+  what = "capture uses the capture harness of go-widgets/svg instead of its own vector renderer."
+[[params.releases]]
+  repo = "agentscope"
+  tag = "v0.19.1"
+  what = "capture renders in a fixed time zone, so the bytes do not depend on the machine; the README links the diagnose capture to its player page."
+[[params.releases]]
+  repo = "agentscope"
   tag = "v0.19.0"
   what = "The captured SVG fills its container, capture --format html writes a player page (pause, seek bar), and diagnose stays in English from its first frame to its last."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.18.0"
   what = "agentscope who <owner/repo | session>: who holds a lease, who waits in line, and the name SendMessage reaches each by; also a gRPC method."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.17.0"
   what = "Every session carries its exact SendMessage name, with a [ref] when two share one; an unresolved name says so."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.16.0"
   what = "agentscope capture --scenario diagnose: a three-minute captioned tour of how to diagnose with agentscope, in English and French; the caption band is part of the view-model."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.15.2"
   what = "The capture help no longer says a WebM needs a multiple of 16: any size works, and v0.15.1 (avkit v0.20.2) pads internally."
 [[params.releases]]
+  repo = "agentscope"
+  tag = "v0.15.1"
+  what = "WebM capture: avkit v0.20.2 (any size), a 1280x720 PSNR bound, container checks, and no guard that only panics."
+[[params.releases]]
+  repo = "agentscope"
   tag = "v0.15.0"
   what = "agentscope capture --format webm records the demo as a WebM video, for the platforms that take video only."
 [[params.releases]]
+  repo = "agentscope"
+  tag = "v0.14.3"
+  what = "Dependency bump only: go-widgets/toolkit v0.409.0 (ColorPicker paints runs and one image)."
+[[params.releases]]
+  repo = "agentscope"
   tag = "v0.14.2"
   what = "The capture demo is 8 to 16 times smaller (glyphs drawn once, then reused); a nil message is refused, not a crash."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.14.1"
   what = "The capture demo no longer clips header or graph text, and reaches the connected state."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.14.0"
   what = "agentscope capture records a scenario as one animated SVG."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.13.2"
   what = "Tests only: the wire client and hub are covered to 100%."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.13.1"
   what = "The texts built from the data are translated: details, ages and anomaly kinds."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.13.0"
   what = "A Theme selector (System, Light, Dark) and a Language selector (Auto, English, French)."
 [[params.releases]]
+  repo = "agentscope"
   tag = "v0.12.0"
   what = "Each account's colour is editable from the quota view, kept in account-colors.toml."
+
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.21.0"
+  what = "A lease file is untrusted input: a repeated URL scheme no longer stalls every claim, a named pipe in the claims directory no longer freezes every session, and the publish gate refuses a lease file it could not read instead of waving everyone through."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.20.0"
+  what = "Dependencies only (Go 1.27.5, agentscope v0.27.0, gitsafe v0.92.0, x/mod, x/sys and the CI tools); no code change."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.19.0"
+  what = "The lease queue is read with its errors: a caller that reports no longer takes an unreadable queue for an empty one, while a torn queue still never wedges a claim."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.18.0"
+  what = "An organisation waiter cannot be starved: after 2 minutes in line, new claims on any repository of that organisation are refused with QUEUED until it is served."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.17.0"
+  what = "A refused claim ends with the holder's SendMessage name, and claims warns when a holder keeps renewing while another session waits. Nothing is revoked."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.16.0"
+  what = "The per-lease file lock is an OS advisory lock, released when a session dies, even by kill -9."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.15.1"
+  what = "A clone-directory lease (o-r) blocks the bare name (r), and the reverse, including in the waiting line."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.15.0"
+  what = "claim --wait is first come, first served: a refused wait takes a place in line, and claims prints who is in line."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.14.1"
+  what = "A subagent's activity keeps its session alive, so claim --wait no longer drops its wait while the parent transcript is quiet."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.14.0"
+  what = "The clone directory is the same repository: o/r and o-r are one lease, a refusal names the spelling the holder used, and a publish releases the lease under whichever spelling it was taken."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.13.1"
+  what = "Installable again: v0.13.0 could not be installed because of a seed file named nul, and the module is now packed in a test to catch that."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.13.0"
+  what = "Fuzz targets and a committed seed corpus for every parser of foreign input; Normalize is a fixed point, and an empty tool_response no longer releases a lease. This tag cannot be installed: use v0.13.1."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.12.1"
+  what = "Dependencies only: gitsafe v0.59.0 and a newer vulngate in CI."
+[[params.releases]]
+  repo = "agentsync"
+  tag = "v0.12.0"
+  what = "Every block of the command and the lease package is entered by a test, and the gate refuses a failed command's release, a claim on . or .., and a tell addressed to a session id."
 
 [params.mantra]
   goarch = ["amd64"]
