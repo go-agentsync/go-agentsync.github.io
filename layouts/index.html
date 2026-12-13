@@ -72,7 +72,7 @@
       {{ if and $r.repo (not (where $.Site.Params.modules "name" $r.repo)) }}{{ errorf "hugo.toml: [[params.releases]] entry number %d (repo=%v tag=%v) names a repo that is in no [[params.modules]]" (add $i 1) $r.repo $r.tag }}{{ end }}
     {{ end }}
     {{ range $m := .Site.Params.modules }}
-      {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %q appears more than once in [[params.modules]]" $m.name }}{{ end }}
+      {{ if gt (len (where $.Site.Params.modules "name" $m.name)) 1 }}{{ errorf "hugo.toml: module name %v appears more than once in [[params.modules]]" $m.name }}{{ end }}
     {{ end }}
     {{ $rendered := 0 }}
     {{ range $m := .Site.Params.modules }}
