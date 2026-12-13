@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -69,28 +70,20 @@ func TestDamagedRefusesWhatIsNotThere(t *testing.T) {
 	}
 }
 
-// fakeSite writes the files copySite expects.
-func fakeSite(t *testing.T) string {
+func site(t *testing.T) string {
 	t.Helper()
 	d := t.TempDir()
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(d, "hugo.toml"), []byte(sample), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	must(os.WriteFile(filepath.Join(d, "hugo.toml"), []byte(sample), 0o644))
-	must(os.WriteFile(filepath.Join(d, "go.mod"), []byte("module x\n"), 0o644))
-	must(os.WriteFile(filepath.Join(d, "go.sum"), nil, 0o644))
-	must(os.MkdirAll(filepath.Join(d, "layouts"), 0o755))
-	must(os.WriteFile(filepath.Join(d, "layouts", "index.html"), []byte("x"), 0o644))
 	return d
 }
 
-// runnerFor refuses a damaged copy with msg, or accepts it when accept is set.
+// runnerFor refuses a damaged configuration with msg, or accepts it when
+// accept is set; the untouched configuration always builds.
 func runnerFor(accept bool, msg string) Runner {
-	return func(dir string) (int, string, error) {
-		b, err := os.ReadFile(filepath.Join(dir, "hugo.toml"))
+	return func(_, config, _ string) (int, string, error) {
+		b, err := os.ReadFile(config)
 		if err != nil {
 			return -1, "", err
 		}
@@ -102,67 +95,117 @@ func runnerFor(accept bool, msg string) Runner {
 }
 
 func TestCheckJudgesByStatusAndMessage(t *testing.T) {
-	site := fakeSite(t)
-	work := filepath.Join(t.TempDir(), "w")
+	s := site(t)
+	work := t.TempDir()
 	good := `hugo.toml: [[params.releases]] entry number 1 (1-based; a, tag v1) has a missing, empty or blank "what" key`
 
-	r, err := Check(runnerFor(false, good), site, work, "releases", "what", Deleted)
+	r, err := Check(runnerFor(false, good), s, work, "releases", "what", Deleted)
 	if err != nil || !r.OK || r.Status != 1 {
 		t.Errorf("a refusal with the right message: %+v, %v", r, err)
 	}
-	r, _ = Check(runnerFor(true, ""), site, work, "releases", "what", Deleted)
+	r, _ = Check(runnerFor(true, ""), s, work, "releases", "what", Deleted)
 	if r.OK || r.Status != 0 {
 		t.Errorf("an accepted damaged card counted as refused: %+v", r)
 	}
 	// Non-zero exit, but about another key: not this guard.
-	r, _ = Check(runnerFor(false, strings.Replace(good, `"what"`, `"tag"`, 1)), site, work, "releases", "what", Deleted)
+	r, _ = Check(runnerFor(false, strings.Replace(good, `"what"`, `"tag"`, 1)), s, work, "releases", "what", Deleted)
 	if r.OK {
 		t.Errorf("a refusal naming another key counted: %+v", r)
 	}
 	// Non-zero exit with no guard message at all (a build broken anyway).
-	r, _ = Check(runnerFor(false, "unrelated failure"), site, work, "releases", "what", Deleted)
+	r, _ = Check(runnerFor(false, "unrelated failure"), s, work, "releases", "what", Deleted)
 	if r.OK {
 		t.Errorf("an unrelated failure counted as a refusal: %+v", r)
 	}
-	// The scratch copy is damaged; the source is not.
-	b, _ := os.ReadFile(filepath.Join(site, "hugo.toml"))
+	// The source configuration is never modified.
+	b, _ := os.ReadFile(filepath.Join(s, "hugo.toml"))
 	if string(b) != sample {
 		t.Error("the source site was modified")
 	}
 }
 
+func TestCheckAndRunReturnTheirErrors(t *testing.T) {
+	s := site(t)
+	work := t.TempDir()
+	ok := runnerFor(false, "x")
+	boom := errors.New("boom")
+
+	empty := t.TempDir() // no hugo.toml
+	if _, err := Check(ok, empty, work, "releases", "what", Deleted); err == nil {
+		t.Error("Check: a site without hugo.toml passed")
+	}
+	if err := Run(ok, empty, work, &bytes.Buffer{}); err == nil {
+		t.Error("Run: a site without hugo.toml passed")
+	}
+	if _, err := Check(ok, s, work, "releases", "nope", Deleted); err == nil {
+		t.Error("Check: a key absent from the data passed")
+	}
+	if _, err := Check(ok, s, filepath.Join(work, "missing"), "releases", "what", Deleted); err == nil {
+		t.Error("Check: an unwritable work directory passed")
+	}
+	failing := func(string, string, string) (int, string, error) { return -1, "", boom }
+	if _, err := Check(failing, s, work, "releases", "what", Deleted); !errors.Is(err, boom) {
+		t.Errorf("Check: a runner error was lost: %v", err)
+	}
+	if err := Run(failing, s, work, &bytes.Buffer{}); !errors.Is(err, boom) {
+		t.Errorf("Run: a runner error on the control was lost: %v", err)
+	}
+	// A work directory that cannot be created (its parent is a file).
+	file := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ok, s, filepath.Join(file, "w"), &bytes.Buffer{}); err == nil {
+		t.Error("Run: an uncreatable work directory passed")
+	}
+	// A configuration that lacks a guarded key cannot be damaged: not a pass.
+	bare := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bare, "hugo.toml"), []byte("title = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(func(string, string, string) (int, string, error) { return 0, "", nil }, bare, work, &bytes.Buffer{}); err == nil {
+		t.Error("Run: a configuration with no cards passed")
+	}
+	// A runner that fails on the first damaged build but not on the control.
+	calls := 0
+	late := func(string, string, string) (int, string, error) {
+		calls++
+		if calls > 1 {
+			return -1, "", boom
+		}
+		return 0, "", nil
+	}
+	if err := Run(late, s, work, &bytes.Buffer{}); !errors.Is(err, boom) {
+		t.Errorf("Run: a runner error on a damaged build was lost: %v", err)
+	}
+	if calls != 2 {
+		t.Errorf("Run went on after an error: %d builds", calls)
+	}
+}
+
 func TestRunReportsEveryKeyAndFailsOnAnAcceptedCard(t *testing.T) {
-	site := fakeSite(t)
+	s := site(t)
 	var out bytes.Buffer
-	// Refuses every damage with the right message for whichever key was damaged.
-	refuse := func(dir string) (int, string, error) {
-		b, _ := os.ReadFile(filepath.Join(dir, "hugo.toml"))
+	// Refuses a damaged configuration with the guard's message for the key
+	// that differs from the sample.
+	refuse := func(_, config, _ string) (int, string, error) {
+		b, _ := os.ReadFile(config)
 		if string(b) == sample {
 			return 0, "", nil
 		}
-		var msgs []string
 		for _, g := range guarded {
 			for _, k := range g.Keys {
-				msgs = append(msgs, "[["+"params."+g.Table+"]] entry number 1 (x) has a missing, empty or blank \""+k+"\" key")
-			}
-		}
-		// Only the damaged key's line must be present: find it by diffing against sample.
-		for _, m := range msgs {
-			key := m[strings.Index(m, `blank "`)+len(`blank "`):]
-			key = key[:strings.Index(key, `"`)]
-			table := m[len("[[params."):strings.Index(m, "]]")]
-			if _, err := Damaged(sample, table, key, Deleted); err != nil {
-				continue
-			}
-			for _, d := range damages {
-				if x, _ := Damaged(sample, table, key, d); x == string(b) {
-					return 1, m + "\n", nil
+				for _, d := range damages {
+					if x, err := Damaged(sample, g.Table, k, d); err == nil && x == string(b) {
+						return 1, "[[params." + g.Table + "]] entry number 1 (x) has a missing, empty or blank \"" + k + "\" key\n", nil
+					}
 				}
 			}
 		}
 		return 1, "unrelated\n", nil
 	}
-	if err := Run(refuse, site, filepath.Join(t.TempDir(), "w"), &out); err != nil {
+	// The sample has no "name" nor repeated tag keys that collide? Every guarded key exists in it.
+	if err := Run(refuse, s, t.TempDir(), &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	want := 0
@@ -172,13 +215,41 @@ func TestRunReportsEveryKeyAndFailsOnAnAcceptedCard(t *testing.T) {
 	if got := strings.Count(out.String(), ": exit 1, refused"); got != want {
 		t.Errorf("%d refusals reported, want %d\n%s", got, want, out.String())
 	}
+	if !strings.Contains(out.String(), "control (undamaged configuration): exit 0") {
+		t.Errorf("the control is not reported:\n%s", out.String())
+	}
 	out.Reset()
-	if err := Run(runnerFor(true, ""), site, filepath.Join(t.TempDir(), "w"), &out); err == nil {
-		t.Error("a build that accepts every damaged card passed")
+	if err := Run(runnerFor(true, ""), s, t.TempDir(), &out); err == nil || !strings.Contains(out.String(), "NOT REFUSED") {
+		t.Errorf("a build that accepts every damaged card passed: %v\n%s", err, out.String())
 	}
 	// A control that fails is not a measurement.
-	if err := Run(func(string) (int, string, error) { return 2, "boom", nil }, site, filepath.Join(t.TempDir(), "w"), &out); err == nil {
+	failing := func(string, string, string) (int, string, error) { return 2, "boom", nil }
+	if err := Run(failing, s, t.TempDir(), &out); err == nil {
 		t.Error("a failing control passed")
+	}
+}
+
+func TestHugoRunnerStatusAndStartFailure(t *testing.T) {
+	d := t.TempDir()
+	if st, _, err := hugoRunner("true")(d, d, d); err != nil || st != 0 {
+		t.Errorf("true: status %d, err %v", st, err)
+	}
+	if st, _, err := hugoRunner("false")(d, d, d); err != nil || st != 1 {
+		t.Errorf("false: status %d, err %v", st, err)
+	}
+	st, _, err := hugoRunner(filepath.Join(d, "no-such-hugo"))(d, d, d)
+	if err == nil || st == 0 {
+		t.Errorf("a binary that cannot start gave status %d, err %v", st, err)
+	}
+}
+
+func TestMessageFindsTheGuardLine(t *testing.T) {
+	out := "noise\nERROR hugo.toml: [[params.modules]] entry number 1 (1-based; a) blank\nmore\n"
+	if got := Message(out, "modules"); !strings.Contains(got, "entry number 1") || strings.HasPrefix(got, " ") {
+		t.Errorf("Message = %q", got)
+	}
+	if got := Message(out, "releases"); got != "" {
+		t.Errorf("Message for another table = %q", got)
 	}
 }
 
@@ -187,15 +258,31 @@ func TestRootCmdAndMain(t *testing.T) {
 	cmd := RootCmd()
 	cmd.SetOut(&out)
 	cmd.SetErr(&errb)
-	cmd.SetArgs([]string{"--site", fakeSite(t), "--hugo", filepath.Join(t.TempDir(), "no-such-hugo")})
-	if err := cmd.Execute(); err == nil {
+	cmd.SetArgs([]string{"--site", site(t), "--work", filepath.Join(t.TempDir(), "w"), "--hugo", filepath.Join(t.TempDir(), "no-such-hugo")})
+	err := cmd.Execute()
+	if err == nil {
 		t.Fatal("a missing hugo binary passed")
+	}
+	if !strings.Contains(err.Error(), "no-such-hugo") {
+		t.Errorf("the start failure is not the error reported: %v", err)
 	}
 	cmd = RootCmd()
 	cmd.SetArgs([]string{"extra"})
 	cmd.SetErr(&errb)
 	if err := cmd.Execute(); err == nil {
 		t.Error("a positional argument was accepted")
+	}
+	// The default work directory is under the site and is removed afterwards.
+	s := site(t)
+	cmd = RootCmd()
+	cmd.SetErr(&errb)
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--site", s, "--hugo", "true"})
+	if err := cmd.Execute(); err == nil {
+		t.Error("a hugo that accepts every damaged card passed")
+	}
+	if _, err := os.Stat(filepath.Join(s, ".keyguard")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the default work directory was left behind: %v", err)
 	}
 	code := -1
 	osExit = func(c int) { code = c }
@@ -218,7 +305,7 @@ func TestTheRealSite(t *testing.T) {
 		t.Skip("hugo is not installed: run `go run ./tools/keyguard` where it is")
 	}
 	var out bytes.Buffer
-	if err := Run(hugoRunner(hugo), "../..", filepath.Join(t.TempDir(), "w"), &out); err != nil {
+	if err := Run(hugoRunner(hugo), "../..", t.TempDir(), &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 }

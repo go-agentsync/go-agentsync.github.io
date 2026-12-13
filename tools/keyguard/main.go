@@ -1,11 +1,12 @@
 // Command keyguard proves, by its effect, that layouts/index.html refuses a
 // card whose data is incomplete.
 //
-// For every key a card renders it copies the site, damages that key in the
-// first entry of its table (deleted, set to "", set to blanks), runs hugo on
-// the copy and asserts two things: hugo exits non-zero, and its output names
-// the table, the entry number and the key. It first builds the untouched copy
-// and asserts exit 0, so a refusal is never a build that was broken anyway.
+// For every key a card renders it damages that key in the first entry of its
+// table (deleted, set to "", set to blanks) in a copy of hugo.toml, runs hugo
+// on the site with that copy as its configuration, and asserts two things:
+// hugo exits non-zero, and its output names the table, the entry number and
+// the key. It first builds with the untouched configuration and asserts exit
+// 0, so a refusal is never a build that was broken anyway.
 //
 // Usage: keyguard [-site DIR] [-hugo PATH] [-work DIR]
 package main
@@ -15,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,10 +45,6 @@ const (
 )
 
 var damages = []Damage{Deleted, Empty, Blank}
-
-// siteFiles are copied into the scratch copy; static/ is left out (the
-// layout only links to it).
-var siteFiles = []string{"hugo.toml", "go.mod", "go.sum", "layouts", "content"}
 
 // Damaged returns toml with key damaged in the first [[params.table]] entry.
 // It fails if the entry or the key is not there, so a typo cannot pass as a
@@ -84,14 +80,14 @@ func Damaged(toml, table, key string, d Damage) (string, error) {
 	return "", fmt.Errorf("no key %q in the first %s entry", key, header)
 }
 
-// Runner runs hugo on dir and returns its exit status and combined output.
-// A failure to start hugo is an error, never a status.
-type Runner func(dir string) (status int, out string, err error)
+// Runner builds the site in site with config as its configuration file,
+// publishing under dest. It returns hugo's exit status and combined output; a
+// failure to start hugo is an error, never a status.
+type Runner func(site, config, dest string) (status int, out string, err error)
 
 func hugoRunner(hugo string) Runner {
-	return func(dir string) (int, string, error) {
-		cmd := exec.Command(hugo, "--minify", "--destination", filepath.Join(dir, "public"))
-		cmd.Dir = dir
+	return func(site, config, dest string) (int, string, error) {
+		cmd := exec.Command(hugo, "--minify", "--source", site, "--config", config, "--destination", dest)
 		var buf bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &buf, &buf
 		err := cmd.Run()
@@ -126,13 +122,18 @@ func Message(out, table string) string {
 	return ""
 }
 
-// Check applies one damage to a copy of site (work is a scratch directory the
-// caller owns) and judges the build.
+// build runs the site with toml as its configuration, written under work.
+func build(run Runner, site, work, toml string) (int, string, error) {
+	config := filepath.Join(work, "hugo.toml")
+	if err := os.WriteFile(config, []byte(toml), 0o644); err != nil {
+		return 0, "", err
+	}
+	return run(site, config, filepath.Join(work, "public"))
+}
+
+// Check applies one damage to the site's configuration and judges the build.
 func Check(run Runner, site, work, table, key string, d Damage) (Result, error) {
 	r := Result{Table: table, Key: key, Damage: d}
-	if err := copySite(site, work); err != nil {
-		return r, err
-	}
 	src, err := os.ReadFile(filepath.Join(site, "hugo.toml"))
 	if err != nil {
 		return r, err
@@ -141,10 +142,7 @@ func Check(run Runner, site, work, table, key string, d Damage) (Result, error) 
 	if err != nil {
 		return r, err
 	}
-	if err := os.WriteFile(filepath.Join(work, "hugo.toml"), []byte(broken), 0o644); err != nil {
-		return r, err
-	}
-	status, out, err := run(work)
+	status, out, err := build(run, site, work, broken)
 	if err != nil {
 		return r, err
 	}
@@ -152,7 +150,7 @@ func Check(run Runner, site, work, table, key string, d Damage) (Result, error) 
 	switch {
 	case status == 0:
 		r.Why = "hugo exited 0: the damaged card was accepted"
-	case r.Message == "" || !strings.Contains(r.Message, fmt.Sprintf("%q key", key)):
+	case !strings.Contains(r.Message, fmt.Sprintf("%q key", key)):
 		r.Why = "hugo failed, but not with the guard's message naming the table, entry 1 and the key"
 	default:
 		r.OK = true
@@ -160,53 +158,21 @@ func Check(run Runner, site, work, table, key string, d Damage) (Result, error) 
 	return r, nil
 }
 
-// Control builds the undamaged copy; it must exit 0.
-func Control(run Runner, site, work string) (int, string, error) {
-	if err := copySite(site, work); err != nil {
-		return 0, "", err
-	}
-	return run(work)
-}
-
-func copySite(site, work string) error {
-	if err := os.RemoveAll(work); err != nil {
-		return err
-	}
+// Run does the whole check and reports on out; it returns an error if any
+// refusal was not observed. work is a scratch directory the caller owns.
+func Run(run Runner, site, work string, out io.Writer) error {
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return err
 	}
-	for _, name := range siteFiles {
-		root := filepath.Join(site, name)
-		err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			rel, _ := filepath.Rel(site, p)
-			dst := filepath.Join(work, rel)
-			if e.IsDir() {
-				return os.MkdirAll(dst, 0o755)
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			return os.WriteFile(dst, b, 0o644)
-		})
-		if err != nil && !(name == "content" && errors.Is(err, fs.ErrNotExist)) {
-			return err
-		}
-	}
-	return nil
-}
-
-// Run does the whole check and reports on out; it returns an error if any
-// refusal was not observed.
-func Run(run Runner, site, work string, out io.Writer) error {
-	status, o, err := Control(run, site, work)
+	src, err := os.ReadFile(filepath.Join(site, "hugo.toml"))
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "control (undamaged site): exit %d\n", status)
+	status, o, err := build(run, site, work, string(src))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "control (undamaged configuration): exit %d\n", status)
 	if status != 0 {
 		return fmt.Errorf("the undamaged site does not build (exit %d): %s", status, o)
 	}
@@ -245,25 +211,20 @@ func RootCmd() *cobra.Command {
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if work == "" {
-				d, err := os.MkdirTemp("", "keyguard-")
-				if err != nil {
-					return err
-				}
-				defer os.RemoveAll(d)
-				work = d
+				work = filepath.Join(site, ".keyguard")
 			}
+			defer os.RemoveAll(work)
 			return Run(hugoRunner(hugo), site, work, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().StringVar(&site, "site", ".", "the site directory")
 	cmd.Flags().StringVar(&hugo, "hugo", "hugo", "the hugo binary")
-	cmd.Flags().StringVar(&work, "work", "", "scratch directory for the damaged copy (default: a new temporary one)")
+	cmd.Flags().StringVar(&work, "work", "", "scratch directory, removed afterwards (default: SITE/.keyguard)")
 	return cmd
 }
 
 func main() {
-	cmd := RootCmd()
-	if err := cmd.Execute(); err != nil {
+	if err := RootCmd().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "keyguard:", err)
 		osExit(1)
 	}
