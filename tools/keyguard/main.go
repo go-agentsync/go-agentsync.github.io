@@ -204,9 +204,8 @@ func hugoRunner(hugo string) Runner { return hugoRunnerCtx(context.Background(),
 // start.
 func hugoRunnerCtx(parent context.Context, hugo string) Runner {
 	return func(site, config, dest string) (int, string, error) {
-		if err := parent.Err(); err != nil {
-			return -1, "", fmt.Errorf("interrupted: %w", err)
-		}
+		// A context already cancelled never starts hugo: CommandContext
+		// refuses to start, and the parent.Err() check below names why.
 		// hugo resolves a relative --config against the source, not the
 		// working directory: pass absolute paths.
 		for _, p := range []*string{&site, &config, &dest} {
