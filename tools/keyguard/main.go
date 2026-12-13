@@ -2,8 +2,9 @@
 // card whose data is incomplete.
 //
 // For every key a card renders it damages that key in the first entry of its
-// table (deleted, set to "", set to blanks) in a copy of hugo.toml, runs hugo
-// on the site with that copy as its configuration, and asserts two things:
+// table (deleted, set to "", to blanks, to an array, a boolean, a number, a
+// table) in a copy of hugo.toml. The site itself is not copied: it runs hugo
+// on the site, in place, with that copy as its configuration, and asserts two things:
 // hugo exits non-zero, and its output names the table, the entry number and
 // the key. It first builds with the untouched configuration and asserts exit
 // 0, so a refusal is never a build that was broken anyway.
@@ -13,13 +14,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -42,9 +46,98 @@ const (
 	Deleted Damage = "deleted"
 	Empty   Damage = "empty"
 	Blank   Damage = "blank"
+	Array   Damage = "array"
+	Bool    Damage = "boolean"
+	Number  Damage = "number"
+	Table   Damage = "table"
 )
 
-var damages = []Damage{Deleted, Empty, Blank}
+var damages = []Damage{Deleted, Empty, Blank, Array, Bool, Number, Table}
+
+// replacement is the TOML value a damage puts in place of the key's own.
+var replacement = map[Damage]string{
+	Empty:  `""`,
+	Blank:  `"   "`,
+	Array:  `[]`,
+	Bool:   `false`,
+	Number: `0`,
+	Table:  `{}`,
+}
+
+// maxConfig bounds a configuration file on both sides: the one read from the
+// site and the damaged copy written for hugo.
+const maxConfig = 1 << 20
+
+// maxOutput bounds the hugo output kept per build.
+const maxOutput = 1 << 20
+
+// buildTimeout bounds one hugo run.
+var buildTimeout = 2 * time.Minute
+
+// regular refuses, by name, anything that is not a regular file: a FIFO would
+// block the open forever and a symlink would be followed out of the tree.
+func regular(path string) error {
+	fi, err := os.Lstat(path)
+	if err == nil && !fi.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file (mode %v): refused", path, fi.Mode().Type())
+	}
+	return err
+}
+
+// readConfig reads a configuration file of at most maxConfig bytes.
+func readConfig(path string) (string, error) {
+	if err := regular(path); err != nil {
+		return "", err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	s, err := readLimited(f)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
+	}
+	return s, nil
+}
+
+// readLimited reads r, refusing more than maxConfig bytes.
+func readLimited(r io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxConfig+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > maxConfig {
+		return "", fmt.Errorf("larger than %d bytes: refused", maxConfig)
+	}
+	return string(b), nil
+}
+
+// writeConfig writes a configuration of at most maxConfig bytes to path,
+// which is either absent or a regular file.
+func writeConfig(path, toml string) error {
+	if len(toml) > maxConfig {
+		return fmt.Errorf("the damaged configuration is larger than %d bytes: refused", maxConfig)
+	}
+	if err := regular(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.WriteFile(path, []byte(toml), 0o644)
+}
+
+// capped keeps the first max bytes written to it and drops the rest, without
+// ever failing a write.
+type capped struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
 
 // Damaged returns toml with key damaged in the first [[params.table]] entry.
 // It fails if the entry or the key is not there, so a typo cannot pass as a
@@ -65,16 +158,15 @@ func Damaged(toml, table, key string, d Damage) (string, error) {
 		if !strings.HasPrefix(t, key) || !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(t, key)), "=") {
 			continue
 		}
-		switch d {
-		case Deleted:
+		if d == Deleted {
 			lines = append(lines[:i], lines[i+1:]...)
-		case Empty:
-			lines[i] = "  " + key + ` = ""`
-		case Blank:
-			lines[i] = "  " + key + ` = "   "`
-		default:
+			return strings.Join(lines, "\n"), nil
+		}
+		v, ok := replacement[d]
+		if !ok {
 			return "", fmt.Errorf("unknown damage %q", d)
 		}
+		lines[i] = "  " + key + " = " + v
 		return strings.Join(lines, "\n"), nil
 	}
 	return "", fmt.Errorf("no key %q in the first %s entry", key, header)
@@ -87,18 +179,31 @@ type Runner func(site, config, dest string) (status int, out string, err error)
 
 func hugoRunner(hugo string) Runner {
 	return func(site, config, dest string) (int, string, error) {
-		cmd := exec.Command(hugo, "--minify", "--source", site, "--config", config, "--destination", dest)
-		var buf bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &buf, &buf
+		// hugo resolves a relative --config against the source, not the
+		// working directory: pass absolute paths.
+		for _, p := range []*string{&site, &config, &dest} {
+			if abs, err := filepath.Abs(*p); err == nil {
+				*p = abs
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, hugo, "--minify", "--source", site, "--config", config, "--destination", dest)
+		buf := &capped{max: maxOutput}
+		cmd.Stdout, cmd.Stderr = buf, buf
+		cmd.WaitDelay = 5 * time.Second
 		err := cmd.Run()
+		if ctx.Err() != nil {
+			return -1, "", fmt.Errorf("hugo did not finish within %v: killed", buildTimeout)
+		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return ee.ExitCode(), buf.String(), nil
+			return ee.ExitCode(), buf.buf.String(), nil
 		}
 		if err != nil {
 			return -1, "", err
 		}
-		return 0, buf.String(), nil
+		return 0, buf.buf.String(), nil
 	}
 }
 
@@ -125,7 +230,7 @@ func Message(out, table string) string {
 // build runs the site with toml as its configuration, written under work.
 func build(run Runner, site, work, toml string) (int, string, error) {
 	config := filepath.Join(work, "hugo.toml")
-	if err := os.WriteFile(config, []byte(toml), 0o644); err != nil {
+	if err := writeConfig(config, toml); err != nil {
 		return 0, "", err
 	}
 	return run(site, config, filepath.Join(work, "public"))
@@ -134,11 +239,11 @@ func build(run Runner, site, work, toml string) (int, string, error) {
 // Check applies one damage to the site's configuration and judges the build.
 func Check(run Runner, site, work, table, key string, d Damage) (Result, error) {
 	r := Result{Table: table, Key: key, Damage: d}
-	src, err := os.ReadFile(filepath.Join(site, "hugo.toml"))
+	src, err := readConfig(filepath.Join(site, "hugo.toml"))
 	if err != nil {
 		return r, err
 	}
-	broken, err := Damaged(string(src), table, key, d)
+	broken, err := Damaged(src, table, key, d)
 	if err != nil {
 		return r, err
 	}
@@ -158,23 +263,61 @@ func Check(run Runner, site, work, table, key string, d Damage) (Result, error) 
 	return r, nil
 }
 
-// Run does the whole check and reports on out; it returns an error if any
-// refusal was not observed. work is a scratch directory the caller owns.
-func Run(run Runner, site, work string, out io.Writer) error {
-	if err := os.MkdirAll(work, 0o755); err != nil {
-		return err
+// prepare makes work ready: absent (created) or an existing EMPTY directory.
+// Anything else is refused by name, so the run never deletes what it did not
+// put there. The returned cleanup removes only what Run writes there (the
+// copied configuration and hugo's public directory), and work itself only if
+// prepare created it.
+func prepare(work string) (func(), error) {
+	fi, err := os.Lstat(work)
+	created := false
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.MkdirAll(work, 0o755); err != nil {
+			return func() {}, err
+		}
+		created = true
+	case err != nil:
+		return func() {}, err
+	case !fi.IsDir():
+		return func() {}, fmt.Errorf("--work %s exists and is not a directory: refused", work)
+	default:
+		entries, err := os.ReadDir(work)
+		if err != nil {
+			return func() {}, err
+		}
+		if len(entries) > 0 {
+			return func() {}, fmt.Errorf("--work %s exists and is not empty: refused (keyguard deletes what it writes there)", work)
+		}
 	}
-	src, err := os.ReadFile(filepath.Join(site, "hugo.toml"))
+	return func() {
+		os.Remove(filepath.Join(work, "hugo.toml"))
+		os.RemoveAll(filepath.Join(work, "public"))
+		if created {
+			os.Remove(work)
+		}
+	}, nil
+}
+
+// Run does the whole check and reports on out; it returns an error if any
+// refusal was not observed. work is absent or an empty directory.
+func Run(run Runner, site, work string, out io.Writer) error {
+	cleanup, err := prepare(work)
 	if err != nil {
 		return err
 	}
-	status, o, err := build(run, site, work, string(src))
+	defer cleanup()
+	src, err := readConfig(filepath.Join(site, "hugo.toml"))
+	if err != nil {
+		return err
+	}
+	status, o, err := build(run, site, work, src)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "control (undamaged configuration): exit %d\n", status)
 	if status != 0 {
-		return fmt.Errorf("the undamaged site does not build (exit %d): %s", status, o)
+		return fmt.Errorf("the undamaged site does not build (exit %d): %q", status, o)
 	}
 	bad := 0
 	for _, g := range guarded {
@@ -188,7 +331,7 @@ func Run(run Runner, site, work string, out io.Writer) error {
 				if !r.OK {
 					verdict, bad = "NOT REFUSED: "+r.Why, bad+1
 				}
-				fmt.Fprintf(out, "%s.%s %s: exit %d, %s\n    %s\n", g.Table, k, d, r.Status, verdict, r.Message)
+				fmt.Fprintf(out, "%s.%s %s: exit %d, %s\n    %q\n", g.Table, k, d, r.Status, verdict, r.Message)
 			}
 		}
 	}
@@ -213,13 +356,12 @@ func RootCmd() *cobra.Command {
 			if work == "" {
 				work = filepath.Join(site, ".keyguard")
 			}
-			defer os.RemoveAll(work)
 			return Run(hugoRunner(hugo), site, work, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().StringVar(&site, "site", ".", "the site directory")
 	cmd.Flags().StringVar(&hugo, "hugo", "hugo", "the hugo binary")
-	cmd.Flags().StringVar(&work, "work", "", "scratch directory, removed afterwards (default: SITE/.keyguard)")
+	cmd.Flags().StringVar(&work, "work", "", "scratch directory: absent or empty, else refused; what the run writes there is removed afterwards (default: SITE/.keyguard)")
 	return cmd
 }
 

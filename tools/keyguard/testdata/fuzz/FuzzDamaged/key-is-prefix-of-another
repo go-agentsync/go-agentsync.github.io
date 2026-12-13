@@ -1,0 +1,5 @@
+go test fuzz v1
+string("[[params.modules]]\n  tagline = \"x\"\n  tag = \"v\"\n[[params.releases]]\n  tag = \"w\"\n")
+string("modules")
+string("tag")
+string("deleted")

@@ -12,6 +12,14 @@ Adding a repository means a `[[params.modules]]` block **and** its name in the
 list in `.github/workflows/ci.yml`; a new agentscope release means a
 `[[params.releases]]` block. Pages must build from the workflow, not from a branch.
 
+Every card key is mandatory and must be a non-blank string: `repo`, `tag` and
+`what` in a `[[params.releases]]` block; `name`, `tag` and `blurb` in a
+`[[params.modules]]` block. A key that is missing, empty, blank or of another
+type (an array, a number, a boolean, a table) fails the build with a message
+naming the block, its number and the key. `go run ./tools/keyguard` proves it:
+it builds the site once per damage to each key and asserts that Hugo refuses
+each one (needs `hugo` on the PATH; `go test ./tools/...` covers the tool).
+
 ```sh
 hugo server
 ```

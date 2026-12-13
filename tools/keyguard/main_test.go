@@ -51,6 +51,11 @@ func TestDamagedTouchesOnlyTheFirstEntryOfTheTable(t *testing.T) {
 			if !strings.Contains(got, `what = "   "`) {
 				t.Errorf("blank:\n%s", got)
 			}
+		default:
+			// A wrong type: the key stays, with a value of another TOML type.
+			if !strings.Contains(got, "what = "+replacement[d]+"\n") || replacement[d] == "" {
+				t.Errorf("%s:\n%s", d, got)
+			}
 		}
 	}
 }
@@ -142,7 +147,7 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 	if _, err := Check(counted, empty, work, "releases", "what", Deleted); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Check: a site without hugo.toml: %v", err)
 	}
-	if err := Run(counted, empty, work, &bytes.Buffer{}); !errors.Is(err, fs.ErrNotExist) {
+	if err := Run(counted, empty, t.TempDir(), &bytes.Buffer{}); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Run: a site without hugo.toml: %v", err)
 	}
 	if _, err := Check(counted, s, work, "releases", "nope", Deleted); err == nil || !strings.Contains(err.Error(), `no key "nope"`) {
@@ -157,14 +162,14 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 	// A control that exits non-zero stops the run: no damaged build follows.
 	calls = 0
 	red := func(string, string, string) (int, string, error) { calls++; return 2, "boom", nil }
-	if err := Run(red, s, work, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "does not build") || calls != 1 {
+	if err := Run(red, s, t.TempDir(), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "does not build") || calls != 1 {
 		t.Errorf("a failing control: %v after %d builds", err, calls)
 	}
 	failing := func(string, string, string) (int, string, error) { return -1, "", boom }
 	if _, err := Check(failing, s, work, "releases", "what", Deleted); !errors.Is(err, boom) {
 		t.Errorf("Check: a runner error was lost: %v", err)
 	}
-	if err := Run(failing, s, work, &bytes.Buffer{}); !errors.Is(err, boom) {
+	if err := Run(failing, s, t.TempDir(), &bytes.Buffer{}); !errors.Is(err, boom) {
 		t.Errorf("Run: a runner error on the control was lost: %v", err)
 	}
 	// A work directory that cannot be created (its parent is a file).
@@ -174,7 +179,7 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 	}
 	var pe *fs.PathError
 	err := Run(ok, s, filepath.Join(file, "w"), &bytes.Buffer{})
-	if !errors.As(err, &pe) || pe.Op != "mkdir" {
+	if !errors.As(err, &pe) || pe.Op != "lstat" {
 		t.Errorf("Run: an uncreatable work directory: %v", err)
 	}
 	// A configuration that lacks a guarded key cannot be damaged: not a pass.
@@ -182,7 +187,7 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bare, "hugo.toml"), []byte("title = \"x\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(func(string, string, string) (int, string, error) { return 0, "", nil }, bare, work, &bytes.Buffer{}); err == nil {
+	if err := Run(func(string, string, string) (int, string, error) { return 0, "", nil }, bare, t.TempDir(), &bytes.Buffer{}); err == nil {
 		t.Error("Run: a configuration with no cards passed")
 	}
 	// A runner that fails on the first damaged build but not on the control.
@@ -194,7 +199,7 @@ func TestCheckAndRunReturnTheirErrors(t *testing.T) {
 		}
 		return 0, "", nil
 	}
-	if err := Run(late, s, work, &bytes.Buffer{}); !errors.Is(err, boom) {
+	if err := Run(late, s, t.TempDir(), &bytes.Buffer{}); !errors.Is(err, boom) {
 		t.Errorf("Run: a runner error on a damaged build was lost: %v", err)
 	}
 	if calls != 2 {
@@ -326,5 +331,17 @@ func TestTheRealSite(t *testing.T) {
 	var out bytes.Buffer
 	if err := Run(hugoRunner(hugo), "../..", t.TempDir(), &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
+	}
+	// The command's own default (a relative site, the work directory under it)
+	// must build too: hugo resolves a relative --config against the source.
+	out.Reset()
+	cmd := RootCmd()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"--site", "../..", "--hugo", hugo})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("--site ../.. with the default work directory: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat("../../.keyguard"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the default work directory was left behind: %v", err)
 	}
 }

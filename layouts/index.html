@@ -64,7 +64,7 @@
   <section id="releases" style="padding-top:10px"><div class="wrap">
     <span class="eyebrow">Releases</span>
     <h2>What changed <i>lately</i>.</h2>
-    {{/* errorf logs at ERROR level, and Hugo fails the build on a logged error (https://gohugo.io/functions/fmt/errorf/). Checked here, by one loop over a table of the keys each card renders: every [[params.releases]] entry has a non-blank repo, tag and what, every [[params.modules]] entry a non-blank name, tag and blurb. Also checked: a release names a repo found in [[params.modules]], module names are unique, and the cards rendered match the entries counted. Not checked: that a tag exists on GitHub, or that a value is true. tools/keyguard deletes, empties and blanks each key in a copy of this site and asserts the build refuses it. */}}
+    {{/* errorf logs at ERROR level, and Hugo fails the build on a logged error (https://gohugo.io/functions/fmt/errorf/). Checked here, by one loop over a table of the keys each card renders: every [[params.releases]] entry has a repo, tag and what, every [[params.modules]] entry a name, tag and blurb, each a string that is not blank. Also checked: a release names a repo found in [[params.modules]], module names are unique, and the cards rendered match the entries counted. Not checked: that a tag exists on GitHub, or that a value is true. tools/keyguard builds this site once per damage (a key deleted, set to "", to blanks, to an array, a boolean, a number or a table) with a damaged copy of hugo.toml as the configuration, and asserts that each build exits non-zero with this loop's message. */}}
     {{ $required := slice
          (dict "table" "releases" "entries" .Site.Params.releases "keys" (slice "repo" "tag" "what"))
          (dict "table" "modules" "entries" .Site.Params.modules "keys" (slice "name" "tag" "blurb")) }}
@@ -72,7 +72,7 @@
       {{ if not $g.entries }}{{ errorf "hugo.toml: [[params.%s]] is empty or missing: a section with no cards says nothing" $g.table }}{{ end }}
       {{ range $i, $e := $g.entries }}
         {{ range $k := $g.keys }}
-          {{ if or (not (isset $e $k)) (eq (strings.TrimSpace (printf "%v" (index $e $k))) "") }}{{ errorf "hugo.toml: [[params.%s]] entry number %d (1-based; %v, tag %v) has a missing, empty or blank %q key" $g.table (add $i 1) (default "?" (or (index $e "repo") (index $e "name"))) (default "?" (index $e "tag")) $k }}{{ end }}
+          {{ if or (not (isset $e $k)) (ne (printf "%T" (index $e $k)) "string") (eq (strings.TrimSpace (index $e $k)) "") }}{{ errorf "hugo.toml: [[params.%s]] entry number %d (1-based; %s, tag %s) has a missing, empty, blank or non-string %q key" $g.table (add $i 1) (printf "%q" (printf "%v" (default "?" (or (index $e "repo") (index $e "name"))))) (printf "%q" (printf "%v" (default "?" (index $e "tag")))) $k }}{{ end }}
         {{ end }}
       {{ end }}
     {{ end }}
@@ -96,7 +96,7 @@
     {{ end }}
     {{ end }}
     {{ $total := len .Site.Params.releases }}
-    {{ if lt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: %d entries were not rendered (a repo in no [[params.modules]], or a repeated module name)" $rendered $total (sub $total $rendered) }}{{ else if gt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: some entries were rendered more than once" $rendered $total }}{{ end }}
+    {{ if lt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: %d entries were not rendered, for a reason the checks above did not name" $rendered $total (sub $total $rendered) }}{{ else if gt $rendered $total }}{{ errorf "releases: rendered %d cards for %d entries: some entries were rendered more than once" $rendered $total }}{{ end }}
   </div></section>
 
   <section id="eco" style="padding-top:10px"><div class="wrap">
