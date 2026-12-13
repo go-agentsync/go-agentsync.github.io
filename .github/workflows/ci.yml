@@ -12,9 +12,10 @@ jobs:
   build:
     name: the site builds and names every module
     runs-on: ubuntu-latest
-    # keyguard builds the site 43 times, each bounded at 2 minutes; the job
-    # must not hold a runner for the default 6 hours if one never ends.
-    timeout-minutes: 30
+    # keyguard builds the site 43 times, each bounded at 2 minutes: 86 minutes
+    # in the worst case, so the limit is above that (and far below the
+    # default 6 hours, should something never end).
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       # Hugo resolves the landingkit module (hugo.toml [module]) with the go

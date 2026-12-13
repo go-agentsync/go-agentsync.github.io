@@ -1,0 +1,2 @@
+go test fuzz v1
+string("public/index.html -> /outside/victim.txt\n::add-mask::8 bytes!\n##[stop-commands]tok")

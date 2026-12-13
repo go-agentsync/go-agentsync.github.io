@@ -21,10 +21,13 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
@@ -194,8 +197,16 @@ func Damaged(toml, table, key string, d Damage) (string, error) {
 // failure to start hugo is an error, never a status.
 type Runner func(site, config, dest string) (status int, out string, err error)
 
-func hugoRunner(hugo string) Runner {
+func hugoRunner(hugo string) Runner { return hugoRunnerCtx(context.Background(), hugo) }
+
+// hugoRunnerCtx is hugoRunner under ctx: cancelling ctx (a SIGINT or SIGTERM
+// to keyguard) kills hugo's whole process group, and later builds refuse to
+// start.
+func hugoRunnerCtx(parent context.Context, hugo string) Runner {
 	return func(site, config, dest string) (int, string, error) {
+		if err := parent.Err(); err != nil {
+			return -1, "", fmt.Errorf("interrupted: %w", err)
+		}
 		// hugo resolves a relative --config against the source, not the
 		// working directory: pass absolute paths.
 		for _, p := range []*string{&site, &config, &dest} {
@@ -203,7 +214,7 @@ func hugoRunner(hugo string) Runner {
 				*p = abs
 			}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), buildTimeout)
+		ctx, cancel := context.WithTimeout(parent, buildTimeout)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, hugo, "--minify", "--source", site, "--config", config, "--destination", dest)
 		buf := &capped{max: maxOutput}
@@ -212,7 +223,13 @@ func hugoRunner(hugo string) Runner {
 		// the whole process group is killed, not only hugo.
 		ownGroup(cmd)
 		cmd.WaitDelay = 5 * time.Second
+		// On EVERY way out - exit, timeout, signal - the group is killed:
+		// a child that outlives hugo is not ours to leave running.
+		defer killGroup(cmd)
 		err := cmd.Run()
+		if parent.Err() != nil {
+			return -1, "", fmt.Errorf("interrupted by a signal: hugo's process group was killed")
+		}
 		if ctx.Err() != nil {
 			return -1, "", fmt.Errorf("hugo did not finish within %v: killed", buildTimeout)
 		}
@@ -237,11 +254,33 @@ type Result struct {
 	Why        string
 }
 
-// Message extracts the guard's own line from hugo's output.
+// maxMessage bounds the guard's line kept in the report; maxExcerpt bounds
+// the hugo output quoted when the control fails. Both are byte counts of the
+// raw text, before quoting.
+const (
+	maxMessage = 2 << 10
+	maxExcerpt = 4 << 10
+)
+
+// truncate keeps at most max bytes of s, cut on a rune boundary, and says so
+// in the text when it cut.
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return fmt.Sprintf("%s [truncated: %d of %d bytes shown]", s[:cut], cut, len(s))
+}
+
+// Message extracts the guard's own line from hugo's output, at most
+// maxMessage bytes of it.
 func Message(out, table string) string {
 	for _, l := range strings.Split(out, "\n") {
 		if strings.Contains(l, "[[params."+table+"]] entry number 1 ") {
-			return strings.TrimSpace(l)
+			return truncate(strings.TrimSpace(l), maxMessage)
 		}
 	}
 	return ""
@@ -284,8 +323,8 @@ func Check(run Runner, site, work, table, key string, d Damage) (Result, error) 
 }
 
 // workMarker is the file prepare writes first in the work directory. A
-// directory holding it, and nothing but what a run writes (hugo.toml, public),
-// is the debris of a run that was killed: the next run may take it over. A
+// directory holding it, and nothing but what a run writes (hugo.toml, and an
+// EMPTY public with no symlink anywhere under it), is the debris of a run that was killed: the next run may take it over. A
 // directory without it (the site itself, say) is never touched.
 const workMarker = ".keyguard-work"
 
@@ -296,8 +335,10 @@ const workMarker = ".keyguard-work"
 // returned cleanup removes only what Run writes there, and the directories
 // prepare itself created, deepest first.
 func prepare(work string) (func(), error) {
-	// Clean drops a trailing slash, which would make Lstat follow a symlink.
-	work = filepath.Clean(work)
+	work, err := canonical(work)
+	if err != nil {
+		return func() {}, err
+	}
 	var made []string // directories created here, shallowest first
 	undo := func() {
 		for i := len(made) - 1; i >= 0; i-- {
@@ -329,6 +370,11 @@ func prepare(work string) (func(), error) {
 		if len(entries) > 0 && !debris(entries) {
 			return func() {}, fmt.Errorf("--work %s exists and is not empty: refused (keyguard deletes what it writes there)", work)
 		}
+		if len(entries) > 0 {
+			if err := cleanPublic(filepath.Join(work, "public")); err != nil {
+				return func() {}, err
+			}
+		}
 	}
 	remove := func() {
 		os.Remove(filepath.Join(work, "hugo.toml"))
@@ -345,6 +391,74 @@ func prepare(work string) (func(), error) {
 
 // debris reports whether entries are exactly what a killed run leaves: the
 // marker, and optionally the copied configuration and hugo's public directory.
+// canonical returns work spelled once, absolute and clean (Clean also drops a
+// trailing slash, which would make Lstat follow a symlink), after checking
+// that no directory ABOVE it is a symlink. The returned spelling is the one
+// every later step uses, so the check and the writes name the same path. A
+// symlink owned by root is a system alias (/var and /tmp on macOS) and is
+// accepted; the leaf is judged by prepare, with its own message.
+func canonical(work string) (string, error) {
+	abs, err := filepath.Abs(work)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	vol := filepath.VolumeName(abs)
+	rest := strings.TrimPrefix(abs, vol)
+	p := vol + string(filepath.Separator)
+	parts := strings.Split(strings.Trim(rest, string(filepath.Separator)), string(filepath.Separator))
+	for i, part := range parts {
+		if part == "" || i == len(parts)-1 {
+			break
+		}
+		p = filepath.Join(p, part)
+		fi, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 && !systemAlias(fi) {
+			return "", fmt.Errorf("--work %s: its parent %s is a symlink: refused (the run would write through it)", abs, p)
+		}
+	}
+	return abs, nil
+}
+
+// cleanPublic accepts the public directory of a killed run only if it is an
+// empty real directory: a symlink anywhere under it is refused by name, and
+// so is anything left in it, since removing it later must never reach outside.
+func cleanPublic(public string) error {
+	fi, err := os.Lstat(public)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%s is not a directory: refused", public)
+	}
+	var found error
+	err = filepath.WalkDir(public, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink: refused", p)
+		}
+		if p != public && found == nil {
+			found = fmt.Errorf("%s is not empty (%s): refused", public, p)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return found
+}
+
 func debris(entries []fs.DirEntry) bool {
 	marked := false
 	for _, e := range entries {
@@ -363,6 +477,10 @@ func debris(entries []fs.DirEntry) bool {
 // Run does the whole check and reports on out; it returns an error if any
 // refusal was not observed. work is absent or an empty directory.
 func Run(run Runner, site, work string, out io.Writer) error {
+	work, err := canonical(work)
+	if err != nil {
+		return err
+	}
 	cleanup, err := prepare(work)
 	if err != nil {
 		return err
@@ -378,7 +496,7 @@ func Run(run Runner, site, work string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "control (undamaged configuration): exit %d\n", status)
 	if status != 0 {
-		return fmt.Errorf("the undamaged site does not build (exit %d): %s", status, inert(o))
+		return fmt.Errorf("the undamaged site does not build (exit %d): %s", status, inert(truncate(o, maxExcerpt)))
 	}
 	bad := 0
 	for _, g := range guarded {
@@ -417,7 +535,11 @@ func RootCmd() *cobra.Command {
 			if work == "" {
 				work = filepath.Join(site, ".keyguard")
 			}
-			return Run(hugoRunner(hugo), site, work, cmd.OutOrStdout())
+			// A signal kills hugo's group (see hugoRunnerCtx); Run then
+			// returns and its deferred cleanup removes what it wrote.
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return Run(hugoRunnerCtx(ctx, hugo), site, work, cmd.OutOrStdout())
 		},
 	}
 	cmd.Flags().StringVar(&site, "site", ".", "the site directory")

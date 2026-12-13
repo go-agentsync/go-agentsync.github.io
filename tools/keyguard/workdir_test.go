@@ -60,7 +60,10 @@ func TestEveryDirectoryTheRunCreatedIsRemoved(t *testing.T) {
 func TestTheDebrisOfAKilledRunIsTakenOverAndNothingElse(t *testing.T) {
 	stale := func(t *testing.T, extra ...string) string {
 		w := t.TempDir()
-		for _, f := range append([]string{workMarker, "hugo.toml", "public/index.html"}, extra...) {
+		if err := os.Mkdir(filepath.Join(w, "public"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range append([]string{workMarker, "hugo.toml"}, extra...) {
 			p := filepath.Join(w, f)
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)

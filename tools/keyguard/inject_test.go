@@ -69,6 +69,29 @@ func FuzzInert(f *testing.F) {
 	})
 }
 
+// FuzzMessage drives the report's sink the way hugo's output reaches it: the
+// guard's line is found among arbitrary text, is bounded, and once quoted
+// reads as no command and as one line.
+func FuzzMessage(f *testing.F) {
+	for _, s := range hostile {
+		f.Add(s, "releases")
+	}
+	f.Add(strings.Repeat("\xff##[add-mask]", 600), "modules")
+	f.Fuzz(func(t *testing.T, out, table string) {
+		m := Message("ERROR [["+"params."+table+"]] entry number 1 "+out+"\n", table)
+		if len(m) > maxMessage+64 {
+			t.Fatalf("Message is %d bytes", len(m))
+		}
+		q := inert(m)
+		if readsAsCommand(q) || strings.ContainsAny(q, "\n\r") {
+			t.Fatalf("inert(Message) = %q", q)
+		}
+		if got, err := strconv.Unquote(q); err != nil || got != m {
+			t.Fatalf("inert(Message) does not round-trip: %v", err)
+		}
+	})
+}
+
 // The layout's own errorf sinks, measured on the real hugo: a repo and a tag
 // carrying a newline, `::` and `##[` come out as inert text, on one line, and
 // the build still fails (the data is wrong, and is named).
