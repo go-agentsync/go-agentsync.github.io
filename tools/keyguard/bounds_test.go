@@ -263,15 +263,20 @@ func TestCappedKeepsTheHeadAndNeverFailsAWrite(t *testing.T) {
 // yes(1) never stops and fills its pipe: the run must end by its timeout, and
 // the cap holds the output of what ends by itself (TestCapped...).
 func TestHugoRunnerKillsABuildThatNeverEnds(t *testing.T) {
-	yes, err := exec.LookPath("yes")
+	sleep, err := exec.LookPath("sleep")
 	if err != nil {
-		t.Skip("no yes(1)")
+		t.Skip("no sleep(1)")
+	}
+	// A stand-in for hugo that ignores its flags and never ends.
+	d := t.TempDir()
+	fake := filepath.Join(d, "hugo")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexec "+sleep+" 60\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	old := buildTimeout
 	buildTimeout = 300 * time.Millisecond
 	defer func() { buildTimeout = old }()
-	d := t.TempDir()
-	st, _, err := hugoRunner(yes)(d, d, d)
+	st, _, err := hugoRunner(fake)(d, d, d)
 	if err == nil || !strings.Contains(err.Error(), "did not finish") || st == 0 {
 		t.Errorf("a build that never ends: status %d, %v", st, err)
 	}
