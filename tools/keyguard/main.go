@@ -398,7 +398,7 @@ func prepare(work string) (func(), error) {
 // symlink owned by root is a system alias (/var and /tmp on macOS) and is
 // accepted; the leaf is judged by prepare, with its own message.
 func canonical(work string) (string, error) {
-	abs, err := filepath.Abs(work)
+	abs, err := absPath(work)
 	if err != nil {
 		return "", err
 	}
@@ -458,6 +458,10 @@ func cleanPublic(public string) error {
 	}
 	return found
 }
+
+// absPath is replaceable so a test can make the working directory unknown,
+// which no portable test can arrange on a real system.
+var absPath = filepath.Abs
 
 func debris(entries []fs.DirEntry) bool {
 	marked := false
