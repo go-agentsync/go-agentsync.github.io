@@ -38,7 +38,7 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 # repository's own tag list is the authority and the card links there.
 [[params.modules]]
   name = "agentscope"
-  tag = "v0.27.0"
+  tag = "v0.28.0"
   blurb = "A live graphical view of the Claude Code agent network on this machine: sessions, sub-agents, tasks, repositories and the messages between them. Read-only, loopback only."
 [[params.modules]]
   name = "agentsync"
@@ -50,6 +50,10 @@ disableKinds = ["taxonomy", "term", "RSS", "sitemap", "404"]
 # REQUIRED, "repo" must name an entry of [[params.modules]], and module names must
 # be unique: layouts/index.html fails the build otherwise, and groups the cards
 # by repository in the order of the modules above.
+[[params.releases]]
+  repo = "agentscope"
+  tag = "v0.28.0"
+  what = "agentscope whatif: replays past turns to price compressed tool output, restarted transcripts and rewritten pipelines. Also Go 1.27.5 and golang.org/x/net v0.64.0, which fix six known vulnerabilities."
 [[params.releases]]
   repo = "agentscope"
   tag = "v0.27.0"
